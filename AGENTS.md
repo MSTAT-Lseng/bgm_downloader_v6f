@@ -70,6 +70,7 @@ ServerConfig/                    Remote app-update manifest example
 - JSON: `dart:convert` (built-in, no package)
 - YAML: `yaml`
 - UI components: `liquid_glass_widgets`
+- Storage & preferences: `path_provider` + `shared_preferences`
 
 Adding a dependency outside this list requires explicit user approval.
 

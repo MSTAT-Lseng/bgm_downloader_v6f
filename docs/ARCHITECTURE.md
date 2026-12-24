@@ -68,6 +68,7 @@ placeholders.
 | JSON | `JSONDecoder` / `JSONSerialization` | `dart:convert` |
 | YAML | in-house parser | `yaml` |
 | UI components | UIKit | Flutter + `liquid_glass_widgets` |
+| Storage & preferences | `FileManager` + `UserDefaults` | `path_provider` + `shared_preferences` |
 | Script sandbox | JavaScriptCore | undecided (see open questions) |
 | In-app WebView | `WKWebView` | Android WebView (undecided package) |
 
@@ -82,8 +83,8 @@ These need a decision before the related modules can be implemented:
    verification need an Android WebView; no WebView package is approved yet.
 3. **Crypto for signatures.** Ed25519 signature verification has no approved
    Dart dependency.
-4. **Persistent storage.** Local stores (favorites, URL rewrite rules, source
-   modules, log files) need an approved approach for the app data directory.
+4. **Persistent storage.** `path_provider` and `shared_preferences` are now
+   approved for app cache/data directories and lightweight preferences.
 
 ## Validation policy
 

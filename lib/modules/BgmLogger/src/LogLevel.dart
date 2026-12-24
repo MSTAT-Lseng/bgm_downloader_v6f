@@ -30,6 +30,15 @@ enum LogLevel implements Comparable<LogLevel> {
   /// Bracketed prefix used in formatted log lines.
   String get prefix => '[$shortCode]';
 
+  /// Parses a serialized numeric [value] back into a [LogLevel].
+  static LogLevel fromSeverity(int value) => switch (value) {
+    0 => LogLevel.verbose,
+    1 => LogLevel.info,
+    2 => LogLevel.warning,
+    3 => LogLevel.error,
+    _ => throw FormatException('Unknown LogLevel severity: $value'),
+  };
+
   @override
   int compareTo(LogLevel other) => severity.compareTo(other.severity);
 

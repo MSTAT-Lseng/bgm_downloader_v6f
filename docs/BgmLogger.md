@@ -2,9 +2,10 @@
 
 ## Status
 
-`LogLevel` and the console-backed `BgmLogger` facade (`dart:developer`) are
-implemented. `LogEntry`, `LogFileStore`, and viewer UI files remain `TODO`
-placeholders.
+Backend implemented (`LogLevel`, `LogEntry`, `LogTimestampFormatter`,
+`LogRetentionPolicy`, `LogEntryQuery`, `LogReadPage`, `LogReadSnapshot`,
+`LogFileStore`, `BgmLogger`). Viewer UI files (`LogViewerPage`,
+`LogEntryDetailPage`, `LogEntryTile`) remain `TODO` placeholders.
 
 ## Responsibility
 
@@ -27,14 +28,21 @@ retention, plus an in-app log viewer opened from Settings.
 ## Dependencies
 
 - `BgmCore`
-- Dart core (`dart:io`, `dart:convert`) and Flutter widgets for the viewer
+- Dart core (`dart:io`, `dart:convert`, `dart:developer`)
+- `path_provider` (application cache and temporary export directories)
+- `shared_preferences` (persisted retention hours and logging switch)
+- Flutter widgets for the viewer
 
 ## Planned public API
 
 - `LogLevel` — `.verbose` (`v`), `.info` (`i`), `.warning` (`w`), `.error` (`e`), ordered by severity.
 - `LogEntry` — immutable record with timestamp, level, module, message, file, function, and line.
 - `LogRetentionPolicy` — retention limits (`maxAgeHours = 24`, `maxTotalBytes = 5 MB` by default).
-- `LogFileStore` — thread-safe daily `.jsonl` persistence under the app cache directory, automatic pruning, `loadEntries(limit:)`, `clearAll()`, and `exportPlainTextFile(entries:)`.
+- `LogFileStore` — serialized async daily `.jsonl` persistence under
+  `<applicationCacheDirectory>/BgmDownloader/Logs`, automatic pruning,
+  `loadEntries(limit:)`, `makeReadSnapshot()`, `clearAll()`,
+  `exportPlainTextFile(entries:)`, and broadcast `onDidClear` / `onDidPrune`
+  streams.
 - `BgmLogger` — logger (`minimumLevel` defaults to `.verbose`):
   - `BgmLogger.module(name)`, `BgmLogger.shared`, `BgmLogger.prepareStorage()`
   - `v(...)`, `i(...)`, `w(..., error:)`, `e(..., error:)` (plus `verbose`/`info`/`warning`/`error` and `log(...)`)
