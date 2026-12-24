@@ -1,7 +1,13 @@
 // App
 // Application root: theme, localization, and the root navigator.
-// TODO: Add localization and the launch-time update check.
+// TODO: Add the launch-time update check.
 
+// The SDK Cupertino delegate is deprecated in favour of the `cupertino_ui`
+// one, but it is the only one that provides the SDK CupertinoLocalizations
+// type that `liquid_glass_widgets` looks up.
+// ignore_for_file: deprecated_member_use
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalCupertinoLocalizations, GlobalWidgetsLocalizations;
 import 'package:material_ui/material_ui.dart';
 
 import 'MainTabShell.dart';
@@ -17,6 +23,18 @@ class BgmApp extends StatelessWidget {
       title: '番剧下载',
       theme: ThemeData.light(),
       darkTheme: ThemeData.dark(),
+      // `material_ui` and `cupertino_ui` ship their own localization types,
+      // while `liquid_glass_widgets` builds on the SDK ones from
+      // `package:flutter/cupertino.dart`. The long-press edit menu of
+      // GlassSearchBar (GlassEditMenu) reads the SDK CupertinoLocalizations,
+      // which MaterialApp does not provide, so the SDK delegates are added
+      // here. MaterialApp puts these before its own defaults.
+      localizationsDelegates: const <LocalizationsDelegate<dynamic>>[
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en', 'US')],
       builder: (context, child) {
         final baseStyle =
             Theme.of(context).textTheme.bodyMedium ??

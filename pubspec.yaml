@@ -13,6 +13,8 @@ dependencies:
   dio: ^5.11.1
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   html: ^0.15.8
   liquid_glass_widgets: ^1.32.1
   material_ui: ^1.1.0
