@@ -1,3 +1,11 @@
 // BgmSubjectDetail
 // Bangumi subject detail module: data layer and UI for GET /v0/subjects/{subject_id}.
-// TODO: Port from bgm_downloader_v6i Modules/BgmSubjectDetail/Sources/BgmSubjectDetail/BgmSubjectDetail.swift.
+
+import '../../BgmLogger/BgmLogger.dart';
+
+abstract final class BgmSubjectDetail {
+  /// Current module version, used to build the User-Agent.
+  static const String version = '1.0';
+
+  static final BgmLogger logger = BgmLogger.module('BgmSubjectDetail');
+}

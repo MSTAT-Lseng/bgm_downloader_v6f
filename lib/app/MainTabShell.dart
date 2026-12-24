@@ -12,6 +12,7 @@ import '../modules/BgmCalendar/BgmCalendar.dart';
 import '../modules/BgmFavorite/BgmFavorite.dart';
 import '../modules/BgmSettings/BgmSettings.dart';
 import '../modules/BgmSourceModule/BgmSourceModule.dart';
+import '../modules/BgmSubjectDetail/BgmSubjectDetail.dart';
 
 class MainTabShell extends StatefulWidget {
   const MainTabShell({super.key});
@@ -32,11 +33,30 @@ class _MainTabShellState extends State<MainTabShell> {
   void initState() {
     super.initState();
     _pages = <Widget>[
-      CalendarPage(controller: _calendarController),
+      CalendarPage(
+        controller: _calendarController,
+        onSelectSubject: _openSubjectDetail,
+      ),
       const FavoritesPage(),
       const SourceManagementPage(),
       const SettingsPage(),
     ];
+  }
+
+  void _openSubjectDetail(CalendarSubject subject) {
+    final preview = SubjectDetailPreview(
+      title: subject.displayTitle,
+      coverURL: subject.preferredCoverURL,
+      airDate: subject.airDate,
+      ratingScore: subject.rating?.score,
+      ratingTotal: subject.rating?.total,
+    );
+    Navigator.of(context).push(
+      GlassPageRoute<void>(
+        builder: (_) =>
+            SubjectDetailPage(subjectID: subject.id, preview: preview),
+      ),
+    );
   }
 
   @override

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Proxy
+import android.net.Uri
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -14,17 +15,18 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     companion object {
         private const val SYSTEM_PROXY_CHANNEL = "m20.bgm.downloader.v5/system_proxy"
+        private const val EXTERNAL_URL_CHANNEL = "m20.bgm.downloader.v5/external_url"
     }
 
     private var proxyChannel: MethodChannel? = null
+    private var externalUrlChannel: MethodChannel? = null
     private var proxyChangeReceiver: BroadcastReceiver? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        val channel = MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            SYSTEM_PROXY_CHANNEL,
-        )
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+
+        val channel = MethodChannel(messenger, SYSTEM_PROXY_CHANNEL)
         proxyChannel = channel
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -32,6 +34,19 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        val urlChannel = MethodChannel(messenger, EXTERNAL_URL_CHANNEL)
+        externalUrlChannel = urlChannel
+        urlChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "openExternalUrl" -> {
+                    val rawUrl = call.argument<String>("url")
+                    result.success(openExternalUrl(rawUrl))
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         registerProxyChangeReceiver()
     }
 
@@ -44,6 +59,8 @@ class MainActivity : FlutterActivity() {
         unregisterProxyChangeReceiver()
         proxyChannel?.setMethodCallHandler(null)
         proxyChannel = null
+        externalUrlChannel?.setMethodCallHandler(null)
+        externalUrlChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -51,7 +68,25 @@ class MainActivity : FlutterActivity() {
         unregisterProxyChangeReceiver()
         proxyChannel?.setMethodCallHandler(null)
         proxyChannel = null
+        externalUrlChannel?.setMethodCallHandler(null)
+        externalUrlChannel = null
         super.onDestroy()
+    }
+
+    private fun openExternalUrl(rawUrl: String?): Boolean {
+        val trimmed = rawUrl?.trim()
+        if (trimmed.isNullOrEmpty()) {
+            return false
+        }
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun registerProxyChangeReceiver() {

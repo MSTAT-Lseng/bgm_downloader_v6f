@@ -2,7 +2,11 @@
 
 ## Status
 
-Skeleton only. Files contain `TODO` placeholders; no behavior is implemented.
+Backend and UI are implemented (`BgmSubjectDetail`, `SubjectModels`,
+`SubjectEpisodeModels`, `SubjectDetailClient`, `SubjectCoverImageLoader`,
+`SubjectRatingStars`, `SubjectTabBar`, `SubjectTagFlow`,
+`SubjectDetailInfoViews`, `SubjectEpisodeSection`, `SubjectEpisodeDetailSheet`,
+`SubjectDetailPage`, `SubjectDetailPageController`).
 
 ## Responsibility
 
@@ -34,6 +38,7 @@ renders the subject detail screen.
 - `BgmCore`
 - `BgmLogger`
 - `dio` for HTTP
+- `path_provider` (application cache directory for `SubjectCoverImageLoader`)
 - Flutter widgets for the detail page and subviews
 
 ## Planned public API
@@ -41,7 +46,8 @@ renders the subject detail screen.
 - `SubjectDetailPage` — entry page for the subject detail screen.
   - Accepts `subjectID`, optional `preview: SubjectDetailPreview?`, `client`, `initialFavoriteState: SubjectFavoriteButtonState`, optional `favoriteStateProvider`, and action callbacks (`onFavoriteTapped`, `onWatchTapped`, `onMoreTapped`).
   - The app bar's trailing "更多" item presents a menu with "在 Bangumi 查看", which opens `https://bgm.tv/subject/{subjectID}` in the system browser and shows a message when the URL cannot be opened. `onMoreTapped` is not invoked.
-  - Exposes `updateFavoriteState(...)` to update the favorite button appearance immediately and refreshes via `favoriteStateProvider` on load and when the page becomes visible.
+  - Exposes `controller: SubjectDetailPageController` (`updateFavoriteState(...)`) to update the favorite button appearance immediately and refreshes via `favoriteStateProvider` on load.
+  - Exposes `showSubjectEpisodeDetailSheet(context, episode: ...)` to present episode metadata and description inside a solid half/large `GlassModalSheet`.
   - Exposes `commentsView` for injecting a 吐槽 panel from the app layer (e.g. `BgmComments.CommentsSection`). The detail module does not depend on `BgmComments`; when unset, the 吐槽 tab keeps its placeholder.
   - Exposes `onCommentsViewportChanged` after scrolling or layout while the injected comments panel is visible. The app layer forwards it to the comments panel for automatic pagination.
 - `SubjectFavoriteButtonState` / `SubjectFavoriteAccent` — decoupled display model for the favorite action button (`title`, `isFavorited`, `symbolName`, `accent`, plus `.notFavorited`).
@@ -108,6 +114,7 @@ renders the subject detail screen.
 - Tabs: `概览` shows the expandable summary plus an episode grid populated from `GET /v0/episodes` (loads all types, displays chapter-type filter chips only when multiple types exist, color-codes tiles by broadcast status — blue for aired, green for airing today, gray for upcoming/unknown, supports pagination via `加载更多`, and presents a half-sheet with full Chinese/original titles, air date, duration, and description on tap); `Wiki` renders the infobox entries; `统计` shows a bar chart of per-score rating counts (scores 1–10 with count labels, total ratings and rank), site-wide collection counts (wish/collect/doing/on-hold/dropped), and tag chips.
 - `吐槽` displays an injected comments panel when the app layer supplies `commentsView`; filtering, automatic pagination near the bottom, retry and user-profile links are handled by `BgmComments`. Without injection it keeps the placeholder.
 - The favorite button displays the current collection state via `SubjectFavoriteButtonState` / `favoriteStateProvider` and delegates taps to `onFavoriteTapped` (wired to the `BgmFavorite` editor in the app layer). The app layer presents the `BgmSourceModule` watch flow as a bottom sheet from `onWatchTapped`, using the loaded subject display title or preview title as the editable search keyword.
+- `SubjectCoverImageLoader` returns cloned `ui.Image` handles from `cachedImage` and `loadImage`; callers own each returned handle and must call `dispose()`. Its disk cache resolves lazily to `<applicationCacheDirectory>/BgmSubjectDetailCoverCache` (falling back to `Directory.systemTemp`).
 
 ## Validation
 
