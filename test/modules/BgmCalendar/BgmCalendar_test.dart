@@ -442,6 +442,78 @@ void main() {
     expect(find.text('人形电脑天使心'), findsOneWidget);
   });
 
+  testWidgets(
+    'scrolls to top so search bar is visible below app bar when calendar is scrolled',
+    (tester) async {
+      final manyDaysJSON = jsonEncode(<Map<String, dynamic>>[
+        <String, dynamic>{
+          'weekday': <String, dynamic>{
+            'en': 'Mon',
+            'cn': '星期一',
+            'ja': '月耀日',
+            'id': 1,
+          },
+          'items': List<Map<String, dynamic>>.generate(
+            24,
+            (index) => <String, dynamic>{
+              'id': index + 1,
+              'url': 'https://bgm.tv/subject/${index + 1}',
+              'type': 2,
+              'name': 'Anime ${index + 1}',
+              'name_cn': '番剧 ${index + 1}',
+              'summary': '',
+              'air_date': '2026-01-01',
+              'air_weekday': 1,
+              'images': null,
+            },
+          ),
+        },
+      ]);
+      final dio = Dio();
+      dio.httpClientAdapter = _MockHttpClientAdapter(
+        (_) => ResponseBody.fromString(
+          manyDaysJSON,
+          200,
+          headers: <String, List<String>>{
+            Headers.contentTypeHeader: <String>['application/json'],
+          },
+        ),
+      );
+      final imageLoader = CalendarImageLoader(
+        dio: dio,
+        enableDiskCache: false,
+        decoder: (_, _) async => null,
+      );
+      final controller = CalendarPageController();
+      addTearDown(controller.dispose);
+      const topInset = 60.0;
+
+      await tester.pumpWidget(
+        _wrapCalendarTestApp(
+          CalendarPage(
+            client: CalendarClient(dio: dio),
+            imageLoader: imageLoader,
+            controller: controller,
+            topInset: topInset,
+            dateProvider: () => DateTime.utc(2026, 12, 7),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      controller.scrollController.jumpTo(300);
+      await tester.pump();
+
+      controller.openSearch();
+      await tester.pumpAndSettle();
+
+      final searchBarFinder = find.byType(GlassSearchBar);
+      expect(searchBarFinder, findsOneWidget);
+      expect(controller.scrollController.offset, 0.0);
+      expect(tester.getTopLeft(searchBarFinder).dy, topInset + 8.0);
+    },
+  );
+
   testWidgets('shows error state and retries on tap', (tester) async {
     var attempts = 0;
     final dio = Dio();

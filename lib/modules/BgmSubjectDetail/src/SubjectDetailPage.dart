@@ -197,6 +197,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
   static const double _summaryFontSize = 15.0;
   static const double _summaryLineHeight = 1.35;
   static const double _actionButtonHeight = 44.0;
+  static const double _appBarToolbarHeight = 60.0;
   static const int _episodesPageSize = 200;
   static const MethodChannel _externalUrlChannel = MethodChannel(
     SubjectDetailPage.externalUrlChannelName,
@@ -619,7 +620,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     final topInset = MediaQuery.paddingOf(context).top;
     final bottomY =
         renderBox.localToGlobal(Offset.zero).dy + renderBox.size.height;
-    final nextShow = bottomY <= topInset + 46;
+    final nextShow = bottomY <= topInset + _appBarToolbarHeight + 2;
     if (nextShow != _showBarTitle && mounted) {
       setState(() => _showBarTitle = nextShow);
     }
@@ -706,7 +707,12 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     } else if (!showsPreviewShell && _loadState == _DetailLoadState.failed) {
       body = _buildErrorState(
         message: _loadErrorMessage ?? '加载失败，请稍后重试',
-        padding: EdgeInsets.fromLTRB(24, topInset + 56, 24, bottomInset + 24),
+        padding: EdgeInsets.fromLTRB(
+          24,
+          topInset + _appBarToolbarHeight + 12,
+          24,
+          bottomInset + 24,
+        ),
       );
     } else {
       body = _buildScrollContent(
@@ -720,6 +726,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     return GlassScaffold(
       backgroundColor: backgroundColor,
       appBar: GlassAppBar(
+        toolbarHeight: _appBarToolbarHeight,
         scrollController: _scrollController,
         leading: GlassIconButton(
           icon: const Icon(CupertinoIcons.back),
@@ -738,6 +745,14 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
               GlassMenuItem(
                 title: '在 Bangumi 查看',
                 icon: const Icon(CupertinoIcons.compass),
+                titleStyle: TextStyle(
+                  color: CupertinoColors.label
+                      .resolveFrom(context)
+                      .withValues(alpha: 0.9),
+                  fontSize: 17,
+                  fontWeight: FontWeight.w400,
+                  decoration: TextDecoration.none,
+                ),
                 onTap: () => unawaited(_openSubjectPageInBrowser()),
               ),
             ],
@@ -783,7 +798,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
             Padding(
               padding: EdgeInsets.fromLTRB(
                 _horizontalInset,
-                topInset + 52,
+                topInset + _appBarToolbarHeight + 8,
                 _horizontalInset,
                 0,
               ),
@@ -819,16 +834,15 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
             ? 6.0
             : 18.0;
 
-        return SingleChildScrollView(
+        return CustomScrollView(
           controller: _scrollController,
           physics: const AlwaysScrollableScrollPhysics(
             parent: BouncingScrollPhysics(),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              headerStack,
-              Padding(
+          slivers: <Widget>[
+            SliverToBoxAdapter(child: headerStack),
+            SliverToBoxAdapter(
+              child: Padding(
                 padding: EdgeInsets.fromLTRB(
                   _horizontalInset,
                   tabTopPadding,
@@ -837,8 +851,8 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
                 ),
                 child: _buildActiveTabBody(secondaryLabel: secondaryLabel),
               ),
-            ],
-          ),
+            ),
+          ],
         );
       },
     );

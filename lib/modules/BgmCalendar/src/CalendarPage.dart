@@ -60,6 +60,7 @@ class CalendarPage extends StatefulWidget {
   static const double horizontalInset = 12.0;
   static const double interItemSpacing = 8.0;
   static const double lineSpacing = 10.0;
+  static const double defaultToolbarHeight = 60.0;
 
   /// Filters [days] by case-insensitive substring match against each
   /// subject's [CalendarSubject.displayTitle] or [CalendarSubject.name],
@@ -128,6 +129,7 @@ class _CalendarPageState extends State<CalendarPage> {
   String _lastSubmittedKeyword = '';
   DateTime _lastSubmittedAt = DateTime.fromMillisecondsSinceEpoch(0);
   CancelToken? _loadCancelToken;
+  int _searchRevealGeneration = 0;
   bool _isLoading = false;
   String? _errorMessage;
 
@@ -188,14 +190,13 @@ class _CalendarPageState extends State<CalendarPage> {
       return;
     }
     _lastSearchVisible = visible;
+    final generation = ++_searchRevealGeneration;
 
     if (visible) {
       _lastSubmittedKeyword = '';
       setState(() {});
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _controller.isSearchVisible) {
-          _searchFocusNode.requestFocus();
-        }
+        unawaited(_revealAndFocusSearch(generation));
       });
       return;
     }
@@ -207,6 +208,28 @@ class _CalendarPageState extends State<CalendarPage> {
       _searchKeyword = '';
       _displayedDays = _days;
     });
+  }
+
+  Future<void> _revealAndFocusSearch(int generation) async {
+    if (!mounted ||
+        !_controller.isSearchVisible ||
+        generation != _searchRevealGeneration) {
+      return;
+    }
+    final scrollController = _controller.scrollController;
+    if (scrollController.hasClients && scrollController.offset > 0) {
+      await scrollController.animateTo(
+        0.0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    if (!mounted ||
+        !_controller.isSearchVisible ||
+        generation != _searchRevealGeneration) {
+      return;
+    }
+    _searchFocusNode.requestFocus();
   }
 
   void _handleSearchChanged(String rawText) {
@@ -339,7 +362,9 @@ class _CalendarPageState extends State<CalendarPage> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final mediaPadding = MediaQuery.paddingOf(context);
-          final effectiveTopInset = widget.topInset ?? (mediaPadding.top + 44);
+          final effectiveTopInset =
+              widget.topInset ??
+              (mediaPadding.top + CalendarPage.defaultToolbarHeight);
           final effectiveBottomInset =
               widget.bottomInset ?? (mediaPadding.bottom + 86);
 

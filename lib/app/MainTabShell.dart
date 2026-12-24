@@ -24,6 +24,7 @@ class MainTabShell extends StatefulWidget {
 class _MainTabShellState extends State<MainTabShell> {
   // Single source of truth for the tab labels, also used as the app bar title.
   static const List<String> _titles = <String>['日历', '收藏', '源', '设置'];
+  static const double _appBarToolbarHeight = 60.0;
 
   final CalendarPageController _calendarController = CalendarPageController();
   late final List<Widget> _pages;
@@ -75,6 +76,7 @@ class _MainTabShellState extends State<MainTabShell> {
       backgroundColor: CupertinoColors.systemBackground.resolveFrom(context),
       appBar: GlassAppBar(
         title: Text(_titles[_selectedIndex]),
+        toolbarHeight: _appBarToolbarHeight,
         scrollController: isCalendarTab
             ? _calendarController.scrollController
             : null,

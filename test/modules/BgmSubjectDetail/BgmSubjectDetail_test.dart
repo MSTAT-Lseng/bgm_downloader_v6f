@@ -1,6 +1,7 @@
 // BgmSubjectDetail
 // Unit tests for SubjectModels, SubjectEpisodeModels, and SubjectDetailClient.
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -576,6 +577,66 @@ void main() {
     expect(find.text('已注入吐槽面板'), findsOneWidget);
   });
 
+  testWidgets(
+    'fills full viewport height on short overview and comments tabs',
+    (tester) async {
+      final pendingEpisodes = Completer<ResponseBody>();
+      final dio = Dio();
+      dio.httpClientAdapter = _MockHttpClientAdapter((options) {
+        if (options.uri.path.endsWith('/episodes')) {
+          return _jsonResponse(
+            '{"total":0,"limit":200,"offset":0,"data":[]}',
+            200,
+          );
+        }
+        return _jsonResponse(_subjectJSON, 200);
+      });
+      final imageLoader = SubjectCoverImageLoader(
+        dio: dio,
+        enableDiskCache: false,
+        decoder: (_, _) async => null,
+      );
+
+      final pendingDio = Dio();
+      pendingDio.httpClientAdapter = _AsyncMockHttpClientAdapter((options) {
+        if (options.uri.path.endsWith('/episodes')) {
+          return pendingEpisodes.future;
+        }
+        return Future<ResponseBody>.value(_jsonResponse(_subjectJSON, 200));
+      });
+
+      await tester.pumpWidget(
+        _wrapTestApp(
+          SubjectDetailPage(
+            subjectID: 12,
+            preview: const SubjectDetailPreview(title: '预览标题'),
+            client: SubjectDetailClient(dio: pendingDio),
+            imageLoader: imageLoader,
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      final scaffoldSize = tester.getSize(find.byType(GlassScaffold));
+      final loadingScrollFinder = find.byType(CustomScrollView);
+      expect(loadingScrollFinder, findsOneWidget);
+      expect(tester.getSize(loadingScrollFinder), scaffoldSize);
+
+      pendingEpisodes.complete(
+        _jsonResponse('{"total":0,"limit":200,"offset":0,"data":[]}', 200),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('吐槽'));
+      await tester.pumpAndSettle();
+
+      final commentsScrollFinder = find.byType(CustomScrollView);
+      expect(commentsScrollFinder, findsOneWidget);
+      expect(tester.getSize(commentsScrollFinder), scaffoldSize);
+    },
+  );
+
   testWidgets('shows preview header on failure and retries loading', (
     tester,
   ) async {
@@ -677,6 +738,24 @@ class _MockHttpClientAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
+    return handler(options);
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+class _AsyncMockHttpClientAdapter implements HttpClientAdapter {
+  final Future<ResponseBody> Function(RequestOptions options) handler;
+
+  _AsyncMockHttpClientAdapter(this.handler);
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) {
     return handler(options);
   }
 

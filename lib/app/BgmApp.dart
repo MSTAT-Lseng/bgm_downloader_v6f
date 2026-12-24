@@ -17,6 +17,15 @@ class BgmApp extends StatelessWidget {
       title: '番剧下载',
       theme: ThemeData.light(),
       darkTheme: ThemeData.dark(),
+      builder: (context, child) {
+        final baseStyle =
+            Theme.of(context).textTheme.bodyMedium ??
+            const TextStyle(decoration: TextDecoration.none);
+        return DefaultTextStyle(
+          style: baseStyle.copyWith(decoration: TextDecoration.none),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const MainTabShell(),
     );
   }
