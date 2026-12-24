@@ -2,7 +2,9 @@
 
 ## Status
 
-Skeleton only. Files contain `TODO` placeholders; no behavior is implemented.
+Backend (`BgmCalendar`, `CalendarModels`, `CalendarOrdering`, `CalendarClient`,
+`CalendarImageLoader`) and UI (`CalendarPage`, `CalendarPageController`,
+`CalendarSubjectCard`, `CalendarWeekdayHeader`) are implemented.
 
 ## Responsibility
 
@@ -32,6 +34,9 @@ weekly broadcast grid starting from the current system weekday.
 
 ## Planned public API
 
+- `CalendarPageController` — owns the calendar `ScrollController` and search bar
+  visibility state (`openSearch`, `closeSearch`, `toggleSearch`) so the hosting
+  app shell can wire its `GlassAppBar` scroll-under blur and search action.
 - `CalendarPage` — entry widget for the calendar tab; displays weekday sections
   ordered from today with a 3-column card grid (cover image, title, rating score,
   watching count) and exposes an optional `onSelectSubject` callback for card
@@ -71,6 +76,10 @@ weekly broadcast grid starting from the current system weekday.
 - Calendar search filters the already loaded data only; the keyword submission
   path emits through `onSearchKeyword` so the app layer can open the
   `BgmSearch` result page. `BgmCalendar` does not depend on `BgmSearch`.
+- `CalendarImageLoader` returns cloned `ui.Image` handles from `cachedImage`
+  and `loadImage`; callers own each returned handle and must call `dispose()`.
+  Its disk cache defaults to `Directory.systemTemp/BgmCalendarCoverCache` until
+  persistent app-cache storage is finalized.
 
 ## Validation
 

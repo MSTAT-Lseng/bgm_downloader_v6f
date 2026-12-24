@@ -21,22 +21,53 @@ class MainTabShell extends StatefulWidget {
 }
 
 class _MainTabShellState extends State<MainTabShell> {
-  static const List<Widget> _pages = <Widget>[
-    CalendarPage(),
-    FavoritesPage(),
-    SourceManagementPage(),
-    SettingsPage(),
-  ];
+  // Single source of truth for the tab labels, also used as the app bar title.
+  static const List<String> _titles = <String>['日历', '收藏', '源', '设置'];
 
+  final CalendarPageController _calendarController = CalendarPageController();
+  late final List<Widget> _pages;
   int _selectedIndex = 0;
 
   @override
+  void initState() {
+    super.initState();
+    _pages = <Widget>[
+      CalendarPage(controller: _calendarController),
+      const FavoritesPage(),
+      const SourceManagementPage(),
+      const SettingsPage(),
+    ];
+  }
+
+  @override
+  void dispose() {
+    _calendarController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final isCalendarTab = _selectedIndex == 0;
     return GlassScaffold(
       // Explicit so the scroll edge fade never falls back to the near-black
       // CupertinoTheme.scaffoldBackgroundColor. The dynamic color resolves
       // against the system brightness.
       backgroundColor: CupertinoColors.systemBackground.resolveFrom(context),
+      appBar: GlassAppBar(
+        title: Text(_titles[_selectedIndex]),
+        scrollController: isCalendarTab
+            ? _calendarController.scrollController
+            : null,
+        actions: isCalendarTab
+            ? <Widget>[
+                GlassIconButton(
+                  icon: const Icon(CupertinoIcons.search),
+                  semanticLabel: '搜索番剧',
+                  onPressed: _calendarController.toggleSearch,
+                ),
+              ]
+            : null,
+      ),
       body: _pages[_selectedIndex],
       // Material supplies the ambient text style for the tab labels. The bar's
       // own label style is `inherit: true`, so without a Material ancestor it
@@ -45,26 +76,33 @@ class _MainTabShellState extends State<MainTabShell> {
         type: MaterialType.transparency,
         child: GlassTabBar.bottom(
           selectedIndex: _selectedIndex,
-          onTabSelected: (index) => setState(() => _selectedIndex = index),
-          tabs: const <GlassTab>[
+          onTabSelected: (index) {
+            if (index != 0 && _calendarController.isSearchVisible) {
+              _calendarController.closeSearch();
+            }
+            setState(() => _selectedIndex = index);
+          },
+          // Not const: the labels come from _titles so the app bar title and
+          // the tab labels cannot drift apart.
+          tabs: <GlassTab>[
             GlassTab(
-              icon: Icon(CupertinoIcons.calendar),
-              label: '日历',
+              icon: const Icon(CupertinoIcons.calendar),
+              label: _titles[0],
               semanticsIdentifier: 'tab_calendar',
             ),
             GlassTab(
-              icon: Icon(CupertinoIcons.star),
-              label: '收藏',
+              icon: const Icon(CupertinoIcons.star),
+              label: _titles[1],
               semanticsIdentifier: 'tab_favorite',
             ),
             GlassTab(
-              icon: Icon(CupertinoIcons.globe),
-              label: '源',
+              icon: const Icon(CupertinoIcons.globe),
+              label: _titles[2],
               semanticsIdentifier: 'tab_source',
             ),
             GlassTab(
-              icon: Icon(CupertinoIcons.gear_alt_fill),
-              label: '设置',
+              icon: const Icon(CupertinoIcons.gear_alt_fill),
+              label: _titles[3],
               semanticsIdentifier: 'tab_settings',
             ),
           ],

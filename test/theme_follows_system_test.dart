@@ -3,6 +3,7 @@
 
 import 'package:bgm_downloader/app/BgmApp.dart';
 import 'package:bgm_downloader/app/MainTabShell.dart';
+import 'package:bgm_downloader/modules/BgmCalendar/BgmCalendar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart';
@@ -36,13 +37,11 @@ void main() {
       final scaffold = tester.widget<GlassScaffold>(find.byType(GlassScaffold));
       final background = scaffold.backgroundColor!;
       final pageStyle = DefaultTextStyle.of(
-        tester.element(
-          find.descendant(of: find.byType(Center), matching: find.text('日历')),
-        ),
+        tester.element(find.byType(CalendarPage)),
       ).style;
       final textColor = pageStyle.color!;
 
-      // Background and placeholder text must actually flip, and stay readable.
+      // Background and body text must actually flip, and stay readable.
       expect(
         background.computeLuminance() < 0.5,
         brightness == Brightness.dark,

@@ -2,7 +2,9 @@
 
 ## Status
 
-Skeleton only. Files contain `TODO` placeholders; no behavior is implemented.
+`LogLevel` and the console-backed `BgmLogger` facade (`dart:developer`) are
+implemented. `LogEntry`, `LogFileStore`, and viewer UI files remain `TODO`
+placeholders.
 
 ## Responsibility
 

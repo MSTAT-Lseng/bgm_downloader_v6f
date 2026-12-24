@@ -2,7 +2,8 @@
 
 ## Status
 
-Skeleton only. Files contain `TODO` placeholders; no behavior is implemented.
+`URLRewriting` and `URLRewriteCenter` are implemented. `BgmCore` namespace
+remains a placeholder (`TODO`).
 
 ## Responsibility
 
