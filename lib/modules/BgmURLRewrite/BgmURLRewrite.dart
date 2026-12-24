@@ -1,6 +1,6 @@
 // BgmURLRewrite
 // Module barrel file: the module's public API surface.
-// TODO: Export the public API once the module is implemented.
+// TODO: Complete UI widgets (URLRewriteListPage, URLRewriteRuleEditorSheet).
 
 export 'src/BgmURLRewrite.dart';
 export 'src/URLRewriteBuiltInRules.dart';

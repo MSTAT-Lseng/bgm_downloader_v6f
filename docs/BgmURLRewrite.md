@@ -2,7 +2,11 @@
 
 ## Status
 
-Skeleton only. Files contain `TODO` placeholders; no behavior is implemented.
+Backend implemented (`BgmURLRewrite`, `URLRewriteRule`,
+`URLRewriteBuiltInRule`, `URLRewriteBuiltInRules`, `URLRewriteMatchResult`,
+`URLRewriteEngine`, `URLRewriteStoreError`, `URLRewriteImportSummary`,
+`URLRewriteStore`). UI files (`URLRewriteListPage`, `URLRewriteRuleEditorSheet`)
+remain `TODO` placeholders.
 
 ## Responsibility
 
@@ -71,8 +75,9 @@ store starts empty before syncing built-in rules.
 
 - `URLRewriteRule`, `URLRewriteBuiltInRule`, `URLRewriteBuiltInRules`
 - `URLRewriteEngine.rewrite(url, rules)`
-- `URLRewriteStore` (implements `URLRewriting`; `shared`, `didChange` notification,
-  `listRules`, `addRule`, `updateRule`, `deleteRule`, `moveRule`, `importRules`, `rewrittenURL`)
+- `URLRewriteStore` (implements `URLRewriting`; `shared`, `prepare()`,
+  `onDidChange` broadcast stream, `listRules`, `addRule`, `updateRule`,
+  `deleteRule`, `moveRule`, `importRules`, `rewrittenURL`, `dispose`)
 - `URLRewriteImportSummary`, `URLRewriteStoreError`
 - `URLRewriteListPage(store)`
 
@@ -80,7 +85,8 @@ store starts empty before syncing built-in rules.
 
 - `BgmCore`
 - `BgmLogger`
-- Dart core (`dart:io`, `dart:convert`) and Flutter widgets
+- `path_provider` (application support directory for rules persistence)
+- Dart core (`dart:io`, `dart:convert`, `dart:async`) and Flutter widgets
 
 ## Validation Policy
 
