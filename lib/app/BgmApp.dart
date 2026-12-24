@@ -1,4 +1,23 @@
 // App
 // Application root: theme, localization, and the root navigator.
-// TODO: Port from bgm_downloader_v6i BgmDownloader/App/AppDelegate.swift and
-// SceneDelegate.swift.
+// TODO: Add localization and the launch-time update check.
+
+import 'package:material_ui/material_ui.dart';
+
+import 'MainTabShell.dart';
+
+class BgmApp extends StatelessWidget {
+  const BgmApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // themeMode defaults to ThemeMode.system, but without an explicit darkTheme
+    // MaterialApp keeps using the light theme even when the system is dark.
+    return MaterialApp(
+      title: '番剧下载',
+      theme: ThemeData.light(),
+      darkTheme: ThemeData.dark(),
+      home: const MainTabShell(),
+    );
+  }
+}

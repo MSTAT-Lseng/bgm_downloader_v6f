@@ -9,6 +9,7 @@ environment:
 dependencies:
   archive: ^4.8.0
   chewie: ^1.18.1
+  cupertino_ui: ^1.1.8
   dio: ^5.11.1
   flutter:
     sdk: flutter

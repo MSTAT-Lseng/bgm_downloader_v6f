@@ -1,8 +1,22 @@
 // BgmDownloader
 // App entry point.
-// TODO: Prepare log storage, install the URL rewrite hook, and run the app shell
-// from lib/app once it is implemented.
+// TODO: Prepare log storage and install the URL rewrite hook before runApp.
 
-void main() {
-  // TODO: Run the app shell.
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'app/BgmApp.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await LiquidGlassWidgets.initialize();
+  runApp(
+    LiquidGlassWidgets.wrap(
+      adaptiveQuality: true,
+      respectSystemAccessibility: true,
+      brightnessResolver: Theme.maybeBrightnessOf,
+      theme: const GlassThemeData(),
+      child: const BgmApp(),
+    ),
+  );
 }
