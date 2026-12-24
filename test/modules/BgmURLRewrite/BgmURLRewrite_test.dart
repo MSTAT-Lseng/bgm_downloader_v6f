@@ -4,6 +4,7 @@
 import 'dart:io';
 
 import 'package:bgm_downloader/modules/BgmURLRewrite/BgmURLRewrite.dart';
+import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoTextField;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart';
@@ -495,17 +496,21 @@ void main() {
       expect(find.text('编辑规则'), findsOneWidget);
       expect(find.textContaining('内置规则不可修改名称'), findsOneWidget);
 
-      final editFields = tester.widgetList<GlassTextField>(
-        find.byType(GlassTextField),
-      );
-      final fieldList = editFields.toList();
-      expect(fieldList[0].enabled, isFalse);
-      expect(fieldList[1].enabled, isFalse);
-      expect(fieldList[2].enabled, isTrue);
-      expect(fieldList[3].enabled, isFalse);
+      final editFields = tester
+          .widgetList<CupertinoTextField>(find.byType(CupertinoTextField))
+          .toList();
+      expect(editFields.length, 4);
+      expect(editFields[0].enabled, isFalse);
+      expect(editFields[1].enabled, isFalse);
+      expect(editFields[2].enabled, isTrue);
+      expect(editFields[3].enabled, isFalse);
+      for (final index in const <int>[0, 1, 3]) {
+        expect(editFields[index].decoration, isNotNull);
+        expect(editFields[index].decoration!.color, isNull);
+      }
 
       await tester.enterText(
-        find.byType(GlassTextField).at(2),
+        find.byType(GlassTextField),
         'https://custom.mirror.example/',
       );
       await tester.tap(find.text('保存'));

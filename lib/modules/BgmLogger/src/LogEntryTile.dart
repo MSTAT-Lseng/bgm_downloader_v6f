@@ -46,7 +46,7 @@ class _LogEntryTileState extends State<LogEntryTile> {
     final labelColor = CupertinoColors.label.resolveFrom(context);
     final secondaryLabel = CupertinoColors.secondaryLabel.resolveFrom(context);
     final tertiaryLabel = CupertinoColors.tertiaryLabel.resolveFrom(context);
-    final separatorColor = CupertinoColors.systemGrey2.resolveFrom(context);
+    final separatorColor = CupertinoColors.separator.resolveFrom(context);
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final separatorHeight = dpr > 0.0 ? 1.0 / dpr : 0.5;
     final backgroundColor = _isPressed

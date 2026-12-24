@@ -158,13 +158,32 @@ class _URLRewriteRuleEditorSheetState extends State<URLRewriteRuleEditorSheet> {
         ? CupertinoColors.secondaryLabel.resolveFrom(context)
         : CupertinoColors.label.resolveFrom(context);
 
+    if (locked) {
+      return CupertinoTextField(
+        controller: controller,
+        enabled: false,
+        keyboardType: keyboardType,
+        autocorrect: false,
+        enableSuggestions: false,
+        textCapitalization: TextCapitalization.none,
+        inputFormatters: digitsOnly
+            ? <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly]
+            : null,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        // Non-null empty decoration prevents CupertinoTextField from painting
+        // its default tertiarySystemFill disabled background behind text.
+        decoration: const BoxDecoration(),
+        style: TextStyle(fontSize: 16, height: 1.2, color: textColor),
+      );
+    }
+
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: controller,
       builder: (context, value, _) {
-        final showClear = !locked && value.text.isNotEmpty;
+        final showClear = value.text.isNotEmpty;
         return GlassTextField(
           controller: controller,
-          enabled: !locked,
+          enabled: true,
           color: const Color(0x00000000),
           keyboardType: keyboardType,
           autocorrect: false,
@@ -204,34 +223,81 @@ class _URLRewriteRuleEditorSheetState extends State<URLRewriteRuleEditorSheet> {
         child: Column(
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-              child: Row(
-                children: <Widget>[
-                  GlassButton.custom(
-                    size: GlassButtonSize.small,
-                    onTap: () => Navigator.of(context).maybePop(false),
-                    child: const Text('取消'),
-                  ),
-                  Expanded(
-                    child: Text(
-                      widget.rule == null ? '新增规则' : '编辑规则',
-                      textAlign: TextAlign.center,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        color: labelColor,
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+              child: SizedBox(
+                height: 48.0,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: <Widget>[
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 96),
+                        child: Text(
+                          widget.rule == null ? '新增规则' : '编辑规则',
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            color: labelColor,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                  GlassButton.custom(
-                    size: GlassButtonSize.small,
-                    style: GlassButtonStyle.prominent,
-                    onTap: () => unawaited(_handleSave()),
-                    child: const Text('保存'),
-                  ),
-                ],
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: GlassButton.custom(
+                        surfaceStyle: GlassSurfaceStyle.glass,
+                        useOwnLayer: true,
+                        quality: GlassQuality.premium,
+                        style: GlassButtonStyle.filled,
+                        height: 44.0,
+                        shape: const LiquidRoundedSuperellipse(
+                          borderRadius: 22,
+                        ),
+                        stretch: 0.15,
+                        onTap: () => Navigator.of(context).maybePop(false),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          child: Text(
+                            '取消',
+                            style: TextStyle(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w500,
+                              color: labelColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: GlassButton.custom(
+                        surfaceStyle: GlassSurfaceStyle.glass,
+                        useOwnLayer: true,
+                        quality: GlassQuality.premium,
+                        style: GlassButtonStyle.prominent,
+                        height: 44.0,
+                        shape: const LiquidRoundedSuperellipse(
+                          borderRadius: 22,
+                        ),
+                        stretch: 0.15,
+                        onTap: () => unawaited(_handleSave()),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 18),
+                          child: Text(
+                            '保存',
+                            style: TextStyle(
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             Expanded(

@@ -623,6 +623,8 @@ class _LogViewerPageState extends State<LogViewerPage> {
 }
 
 class _LevelFilterChip extends StatelessWidget {
+  static const double _width = 50.0;
+
   final String title;
   final String semanticLabel;
   final bool selected;
@@ -661,15 +663,23 @@ class _LevelFilterChip extends StatelessWidget {
             color: background,
             borderRadius: BorderRadius.circular(16),
           ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-            child: Text(
-              title,
-              maxLines: 1,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                color: foreground,
+          child: SizedBox(
+            width: _width,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                      color: foreground,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),

@@ -57,7 +57,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   bool _isLoggingEnabled = true;
   int _retentionHours = LogRetentionPolicy.defaultAgeHours;
-  bool _isUpdatingLoggingSwitch = false;
+  int _loggingToggleGeneration = 0;
 
   @override
   void initState() {
@@ -104,12 +104,12 @@ class _SettingsPageState extends State<SettingsPage> {
     _logStore = store;
     _clearSubscription = _logStore.onDidClear.listen((_) {
       if (mounted) {
-        setState(_syncLogState);
+        _syncLogStateIfChanged();
       }
     });
     _pruneSubscription = _logStore.onDidPrune.listen((_) {
       if (mounted) {
-        setState(_syncLogState);
+        _syncLogStateIfChanged();
       }
     });
   }
@@ -126,6 +126,18 @@ class _SettingsPageState extends State<SettingsPage> {
     _retentionHours = _logStore.retentionPolicy.maxAgeHours;
   }
 
+  void _syncLogStateIfChanged() {
+    final nextEnabled = _logStore.isLoggingEnabled;
+    final nextHours = _logStore.retentionPolicy.maxAgeHours;
+    if (nextEnabled == _isLoggingEnabled && nextHours == _retentionHours) {
+      return;
+    }
+    setState(() {
+      _isLoggingEnabled = nextEnabled;
+      _retentionHours = nextHours;
+    });
+  }
+
   void _openURLRewrite() {
     final onOpen = widget.miscActions?.onOpenURLRewrite;
     if (onOpen == null) {
@@ -135,34 +147,27 @@ class _SettingsPageState extends State<SettingsPage> {
     onOpen();
   }
 
-  Future<void> _handleLoggingSwitchChanged(bool next) async {
-    if (_isUpdatingLoggingSwitch) {
-      return;
-    }
-    setState(() {
-      _isLoggingEnabled = next;
-      _isUpdatingLoggingSwitch = true;
-    });
+  void _handleLoggingSwitchChanged(bool next) {
+    final generation = ++_loggingToggleGeneration;
+    setState(() => _isLoggingEnabled = next);
+    unawaited(_persistLoggingEnabled(next, generation));
+  }
+
+  Future<void> _persistLoggingEnabled(bool next, int generation) async {
     try {
       await _logStore.setLoggingEnabled(next);
       if (!next) {
         _logger.i('Logging disabled from Settings; existing logs removed');
       }
-      if (!mounted) {
+      if (!mounted || generation != _loggingToggleGeneration) {
         return;
       }
-      setState(() {
-        _isUpdatingLoggingSwitch = false;
-        _syncLogState();
-      });
+      _syncLogStateIfChanged();
     } catch (_) {
-      if (!mounted) {
+      if (!mounted || generation != _loggingToggleGeneration) {
         return;
       }
-      setState(() {
-        _isLoggingEnabled = !next;
-        _isUpdatingLoggingSwitch = false;
-      });
+      _syncLogStateIfChanged();
       await GlassDialog.show<void>(
         context: context,
         title: '操作失败',
@@ -265,10 +270,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     title: const Text('启用日志'),
                     trailing: GlassSwitch(
                       value: _isLoggingEnabled,
-                      onChanged: _isUpdatingLoggingSwitch
-                          ? null
-                          : (next) =>
-                                unawaited(_handleLoggingSwitchChanged(next)),
+                      onChanged: _handleLoggingSwitchChanged,
                     ),
                   ),
                   GlassListTile(
