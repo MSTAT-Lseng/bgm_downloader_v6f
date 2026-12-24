@@ -2,10 +2,10 @@
 
 ## Status
 
-Backend implemented (`LogLevel`, `LogEntry`, `LogTimestampFormatter`,
-`LogRetentionPolicy`, `LogEntryQuery`, `LogReadPage`, `LogReadSnapshot`,
-`LogFileStore`, `BgmLogger`). Viewer UI files (`LogViewerPage`,
-`LogEntryDetailPage`, `LogEntryTile`) remain `TODO` placeholders.
+Backend and viewer UI implemented (`LogLevel`, `LogEntry`,
+`LogTimestampFormatter`, `LogRetentionPolicy`, `LogEntryQuery`, `LogReadPage`,
+`LogReadSnapshot`, `LogFileStore`, `BgmLogger`, `LogEntryTile`,
+`LogEntryDetailPage`, `LogViewerPage`).
 
 ## Responsibility
 

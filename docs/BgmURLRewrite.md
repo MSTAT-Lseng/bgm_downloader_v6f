@@ -2,11 +2,10 @@
 
 ## Status
 
-Backend implemented (`BgmURLRewrite`, `URLRewriteRule`,
+Backend and UI implemented (`BgmURLRewrite`, `URLRewriteRule`,
 `URLRewriteBuiltInRule`, `URLRewriteBuiltInRules`, `URLRewriteMatchResult`,
 `URLRewriteEngine`, `URLRewriteStoreError`, `URLRewriteImportSummary`,
-`URLRewriteStore`). UI files (`URLRewriteListPage`, `URLRewriteRuleEditorSheet`)
-remain `TODO` placeholders.
+`URLRewriteStore`, `URLRewriteListPage`, `URLRewriteRuleEditorSheet`).
 
 ## Responsibility
 

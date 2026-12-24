@@ -13,6 +13,7 @@ import '../modules/BgmFavorite/BgmFavorite.dart';
 import '../modules/BgmSettings/BgmSettings.dart';
 import '../modules/BgmSourceModule/BgmSourceModule.dart';
 import '../modules/BgmSubjectDetail/BgmSubjectDetail.dart';
+import '../modules/BgmURLRewrite/BgmURLRewrite.dart';
 
 class MainTabShell extends StatefulWidget {
   const MainTabShell({super.key});
@@ -27,6 +28,7 @@ class _MainTabShellState extends State<MainTabShell> {
   static const double _appBarToolbarHeight = 60.0;
 
   final CalendarPageController _calendarController = CalendarPageController();
+  final ScrollController _settingsScrollController = ScrollController();
   late final List<Widget> _pages;
   int _selectedIndex = 0;
 
@@ -40,8 +42,19 @@ class _MainTabShellState extends State<MainTabShell> {
       ),
       const FavoritesPage(),
       const SourceManagementPage(),
-      const SettingsPage(),
+      SettingsPage(
+        scrollController: _settingsScrollController,
+        miscActions: SettingsMiscActions(onOpenURLRewrite: _openURLRewriteList),
+      ),
     ];
+  }
+
+  void _openURLRewriteList() {
+    Navigator.of(context).push(
+      GlassPageRoute<void>(
+        builder: (_) => URLRewriteListPage(store: URLRewriteStore.shared),
+      ),
+    );
   }
 
   void _openSubjectDetail(CalendarSubject subject) {
@@ -63,22 +76,29 @@ class _MainTabShellState extends State<MainTabShell> {
   @override
   void dispose() {
     _calendarController.dispose();
+    _settingsScrollController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final isCalendarTab = _selectedIndex == 0;
+    final isSettingsTab = _selectedIndex == 3;
+    final backgroundColor = isSettingsTab
+        ? CupertinoColors.systemGroupedBackground.resolveFrom(context)
+        : CupertinoColors.systemBackground.resolveFrom(context);
     return GlassScaffold(
       // Explicit so the scroll edge fade never falls back to the near-black
       // CupertinoTheme.scaffoldBackgroundColor. The dynamic color resolves
       // against the system brightness.
-      backgroundColor: CupertinoColors.systemBackground.resolveFrom(context),
+      backgroundColor: backgroundColor,
       appBar: GlassAppBar(
         title: Text(_titles[_selectedIndex]),
         toolbarHeight: _appBarToolbarHeight,
         scrollController: isCalendarTab
             ? _calendarController.scrollController
+            : isSettingsTab
+            ? _settingsScrollController
             : null,
         actions: isCalendarTab
             ? <Widget>[

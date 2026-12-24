@@ -5,7 +5,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bgm_downloader/modules/BgmLogger/BgmLogger.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -376,6 +379,125 @@ void main() {
       expect(entries.first.line, greaterThan(0));
     },
   );
+
+  testWidgets('LogViewerPage filters, inspects, copies, exports, and clears', (
+    tester,
+  ) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            return null;
+          }
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+    });
+
+    final exportDir = Directory.systemTemp.createTempSync('bgm_logger_export_');
+    addTearDown(() {
+      if (exportDir.existsSync()) {
+        exportDir.deleteSync(recursive: true);
+      }
+    });
+
+    final store = LogFileStore(directory: tempDir, exportDirectory: exportDir);
+    addTearDown(store.dispose);
+
+    final now = DateTime.now();
+    store.append(
+      _makeEntry(
+        id: '1',
+        timestamp: now.subtract(const Duration(seconds: 2)),
+        level: LogLevel.info,
+        module: 'BgmCalendar',
+        message: 'loaded schedule',
+      ),
+    );
+    store.append(
+      _makeEntry(
+        id: '2',
+        timestamp: now.subtract(const Duration(seconds: 1)),
+        level: LogLevel.error,
+        module: 'BgmSubjectDetail',
+        message: 'request failed',
+      ),
+    );
+    await store.flush();
+
+    String? sharedEntryText;
+    File? exportedFile;
+
+    await tester.pumpWidget(
+      LiquidGlassWidgets.wrap(
+        brightnessResolver: Theme.maybeBrightnessOf,
+        theme: const GlassThemeData(),
+        child: MaterialApp(
+          home: LogViewerPage(
+            store: store,
+            onShareEntryText: (text) async {
+              sharedEntryText = text;
+              return true;
+            },
+            onShareExportedFile: (file) async {
+              exportedFile = file;
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('loaded schedule'), findsOneWidget);
+    expect(find.text('request failed'), findsOneWidget);
+
+    await tester.tap(find.text('E'));
+    await tester.pumpAndSettle();
+    expect(find.text('request failed'), findsOneWidget);
+    expect(find.text('loaded schedule'), findsNothing);
+
+    await tester.tap(find.text('全部'));
+    await tester.pumpAndSettle();
+    expect(find.text('loaded schedule'), findsOneWidget);
+
+    await tester.enterText(find.byType(EditableText), 'failed');
+    await tester.pumpAndSettle();
+    expect(find.text('request failed'), findsOneWidget);
+    expect(find.text('loaded schedule'), findsNothing);
+
+    await tester.tap(find.text('request failed'));
+    await tester.pumpAndSettle();
+    expect(find.text('日志详情'), findsOneWidget);
+    expect(find.text('基本信息'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('复制日志'));
+    await tester.pumpAndSettle();
+    expect(find.text('已复制到剪贴板'), findsOneWidget);
+    await tester.tap(find.text('好'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.bySemanticsLabel('分享日志'));
+    await tester.pumpAndSettle();
+    expect(sharedEntryText, contains('request failed'));
+
+    await tester.tap(find.bySemanticsLabel('返回'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.bySemanticsLabel('导出日志'));
+    await tester.pumpAndSettle();
+    expect(exportedFile, isNotNull);
+    expect(exportedFile!.existsSync(), isTrue);
+    expect(exportedFile!.readAsStringSync(), contains('request failed'));
+
+    await tester.tap(find.bySemanticsLabel('清空日志'));
+    await tester.pumpAndSettle();
+    expect(find.text('清空所有日志'), findsOneWidget);
+    await tester.tap(find.text('清空日志'));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无运行日志'), findsOneWidget);
+  });
 }
 
 LogEntry _makeEntry({

@@ -8,18 +8,22 @@ import android.net.ConnectivityManager
 import android.net.Proxy
 import android.net.Uri
 import android.os.Build
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val SYSTEM_PROXY_CHANNEL = "m20.bgm.downloader.v5/system_proxy"
         private const val EXTERNAL_URL_CHANNEL = "m20.bgm.downloader.v5/external_url"
+        private const val SHARE_CHANNEL = "m20.bgm.downloader.v5/share"
     }
 
     private var proxyChannel: MethodChannel? = null
     private var externalUrlChannel: MethodChannel? = null
+    private var shareChannel: MethodChannel? = null
     private var proxyChangeReceiver: BroadcastReceiver? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -47,6 +51,25 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        val shareMethodChannel = MethodChannel(messenger, SHARE_CHANNEL)
+        shareChannel = shareMethodChannel
+        shareMethodChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "shareText" -> {
+                    val text = call.argument<String>("text")
+                    val title = call.argument<String>("title")
+                    result.success(shareText(text, title))
+                }
+                "shareFile" -> {
+                    val path = call.argument<String>("path")
+                    val mimeType = call.argument<String>("mimeType")
+                    val title = call.argument<String>("title")
+                    result.success(shareFile(path, mimeType, title))
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         registerProxyChangeReceiver()
     }
 
@@ -61,6 +84,8 @@ class MainActivity : FlutterActivity() {
         proxyChannel = null
         externalUrlChannel?.setMethodCallHandler(null)
         externalUrlChannel = null
+        shareChannel?.setMethodCallHandler(null)
+        shareChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -70,7 +95,55 @@ class MainActivity : FlutterActivity() {
         proxyChannel = null
         externalUrlChannel?.setMethodCallHandler(null)
         externalUrlChannel = null
+        shareChannel?.setMethodCallHandler(null)
+        shareChannel = null
         super.onDestroy()
+    }
+
+    private fun shareText(text: String?, title: String?): Boolean {
+        if (text.isNullOrEmpty()) {
+            return false
+        }
+        return try {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            val chooser = Intent.createChooser(sendIntent, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(chooser)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun shareFile(path: String?, mimeType: String?, title: String?): Boolean {
+        val trimmedPath = path?.trim()
+        if (trimmedPath.isNullOrEmpty()) {
+            return false
+        }
+        val file = File(trimmedPath)
+        if (!file.isFile) {
+            return false
+        }
+        return try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = if (mimeType.isNullOrBlank()) "text/plain" else mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, title).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(chooser)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun openExternalUrl(rawUrl: String?): Boolean {

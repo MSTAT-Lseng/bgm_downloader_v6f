@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:bgm_downloader/modules/BgmURLRewrite/BgmURLRewrite.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   late Directory tempDir;
@@ -447,4 +449,72 @@ void main() {
     expect(backup.existsSync(), isTrue);
     expect(store.listRules().length, URLRewriteBuiltInRules.all.length);
   });
+
+  testWidgets(
+    'URLRewriteListPage adds user rule and edits built-in replacement URL',
+    (tester) async {
+      final store = makeStore(builtInRules: URLRewriteBuiltInRules.all);
+      final builtIn = store.listRules().first;
+
+      await tester.pumpWidget(
+        LiquidGlassWidgets.wrap(
+          brightnessResolver: Theme.maybeBrightnessOf,
+          theme: const GlassThemeData(),
+          child: MaterialApp(home: URLRewriteListPage(store: store)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(builtIn.name), findsOneWidget);
+
+      await tester.tap(find.bySemanticsLabel('新增规则'));
+      await tester.pumpAndSettle();
+      expect(find.text('新增规则'), findsOneWidget);
+
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(find.text('保存失败'), findsOneWidget);
+      expect(find.text('名称不能为空'), findsOneWidget);
+      await tester.tap(find.text('好'));
+      await tester.pumpAndSettle();
+
+      final addFields = find.byType(GlassTextField);
+      await tester.enterText(addFields.at(0), '自定义规则');
+      await tester.enterText(addFields.at(1), r'^https://example\.com/(.*)$');
+      await tester.enterText(addFields.at(2), r'https://mirror.example/$1');
+      await tester.enterText(addFields.at(3), '2');
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('自定义规则'), findsOneWidget);
+      expect(store.listRules().first.name, '自定义规则');
+      expect(store.listRules().first.version, 2);
+
+      await tester.tap(find.text(builtIn.name));
+      await tester.pumpAndSettle();
+      expect(find.text('编辑规则'), findsOneWidget);
+      expect(find.textContaining('内置规则不可修改名称'), findsOneWidget);
+
+      final editFields = tester.widgetList<GlassTextField>(
+        find.byType(GlassTextField),
+      );
+      final fieldList = editFields.toList();
+      expect(fieldList[0].enabled, isFalse);
+      expect(fieldList[1].enabled, isFalse);
+      expect(fieldList[2].enabled, isTrue);
+      expect(fieldList[3].enabled, isFalse);
+
+      await tester.enterText(
+        find.byType(GlassTextField).at(2),
+        'https://custom.mirror.example/',
+      );
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      final updatedBuiltIn = store.listRules().firstWhere(
+        (rule) => rule.id == builtIn.id,
+      );
+      expect(updatedBuiltIn.replacementURL, 'https://custom.mirror.example/');
+    },
+  );
 }

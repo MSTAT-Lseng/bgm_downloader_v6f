@@ -2,7 +2,10 @@
 
 ## Status
 
-Skeleton only. Files contain `TODO` placeholders; no behavior is implemented.
+Partial UI implemented: `SettingsPage` includes the `杂项` (`URL 重写`) and
+`日志` (`启用日志`, `查看日志`, `日志保留`) groups backed by `BgmLogger` and
+host-supplied callbacks. Remaining groups (`关于应用`, `导入导出`, `自动检查更新`,
+`清理 WebView 缓存`, `开源`) remain `TODO`.
 
 ## Responsibility
 
