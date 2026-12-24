@@ -69,6 +69,17 @@ placeholders.
 | YAML | in-house parser | `yaml` |
 | UI components | UIKit | Flutter + `liquid_glass_widgets` |
 | Storage & preferences | `FileManager` + `UserDefaults` | `path_provider` + `shared_preferences` |
+| System proxy | `URLSession` (automatic) | `lib/app/SystemProxy.dart` + `MainActivity.kt` (`HttpOverrides.global`) |
+
+## Android system proxy bridging
+
+`dart:io`'s `HttpClient` (used by `dio`) only reads `http_proxy` / `https_proxy`
+/ `no_proxy` environment variables and does not read Android's OS-level proxy
+settings. `MainActivity.kt` exposes `ConnectivityManager.defaultProxy` (with JVM
+`http.proxyHost` / `https.proxyHost` fallback) over `m20.bgm.downloader.v5/system_proxy`
+and pushes updates on `Proxy.PROXY_CHANGE_ACTION` and `onResume`.
+`SystemProxyManager.install()` in `lib/main.dart` wires those live settings
+into `HttpOverrides.global`.
 | Script sandbox | JavaScriptCore | undecided (see open questions) |
 | In-app WebView | `WKWebView` | Android WebView (undecided package) |
 
