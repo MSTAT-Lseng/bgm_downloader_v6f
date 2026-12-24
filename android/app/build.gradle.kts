@@ -1,8 +1,33 @@
+import java.io.File
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val releaseSigningPropertiesFile = rootProject.file("../key.properties")
+val releaseSigningProperties = Properties().apply {
+    if (releaseSigningPropertiesFile.isFile) {
+        releaseSigningPropertiesFile.inputStream().use { load(it) }
+    }
+}
+
+fun releaseSigningProperty(name: String): String =
+    releaseSigningProperties.getProperty(name)?.takeIf { it.isNotBlank() }
+        ?: throw GradleException("Missing '$name' in ${releaseSigningPropertiesFile.path}")
+
+val configuredReleaseStoreFile = releaseSigningProperties.getProperty("storeFile")
+val releaseStoreFile = configuredReleaseStoreFile
+    ?.takeIf { it.isNotBlank() }
+    ?.let { File(it).let { file -> if (file.isAbsolute) file else rootProject.file("../$it") } }
+val releaseSigningConfigured =
+    releaseSigningPropertiesFile.isFile &&
+        releaseStoreFile?.isFile == true &&
+        listOf("storeFile", "storePassword", "keyAlias", "keyPassword").all {
+            !releaseSigningProperties.getProperty(it).isNullOrBlank()
+        }
 
 android {
     namespace = "m20.bgm.downloader.v5"
@@ -28,12 +53,32 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                keyAlias = releaseSigningProperty("keyAlias")
+                keyPassword = releaseSigningProperty("keyPassword")
+                storeFile = releaseStoreFile
+                storePassword = releaseSigningProperty("storePassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
+    }
+}
+
+gradle.taskGraph.whenReady {
+    if (!releaseSigningConfigured && allTasks.any { it.name.contains("Release") }) {
+        throw GradleException(
+            "Release signing is not configured. Restore key.properties and the release keystore " +
+                "at the project root before building a release.",
+        )
     }
 }
 
