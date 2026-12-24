@@ -1,16 +1,8 @@
-import 'package:material_ui/material_ui.dart';
+// BgmDownloader
+// App entry point.
+// TODO: Prepare log storage, install the URL rewrite hook, and run the app shell
+// from lib/app once it is implemented.
 
 void main() {
-  runApp(const MainApp());
-}
-
-class MainApp extends StatelessWidget {
-  const MainApp({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: Scaffold(body: Center(child: Text('Hello World!'))),
-    );
-  }
+  // TODO: Run the app shell.
 }

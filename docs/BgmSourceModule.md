@@ -1,0 +1,83 @@
+# BgmSourceModule
+
+## Status
+
+Skeleton only. Files contain `TODO` placeholders; no behavior is implemented.
+
+## Responsibility
+
+Manages installed `.zip` search source modules on device:
+- Importing `.zip` packages from local files or remote `http(s)://` URLs.
+- Enabling/disabling sources and adjusting their priority sort order.
+- Inspecting all 12 basic properties, capability flags, parser compatibility, and publisher signature status.
+- Opening the module's official website and developer website.
+- Launching cookie verification and clearing per-source persistent storage/cookies.
+- Checking `updateUrl` YAML update manifests, verifying optional `sha256` checksums and publisher signatures (`SourceSignatureVerifier.verifyUpdate`), and upgrading installed modules while preserving `isEnabled`, sort order, and persistent storage.
+- Uninstalling modules (removing the `.zip` archive, cached icon, and associated `SourcePersistentStore` data).
+- Supporting source selection and search for the subject detail watch action in a bottom sheet. Source rows show an icon and name; tapping a source expands indented search results directly below it. The editable keyword stays pinned to the bottom above the safe area or keyboard. Tapping a source again collapses its results; changing the keyword clears previous results, and submitting searches the last selected source.
+- Opening a selected search result on an independent screen in the subject detail navigation stack. When native episode parsing is supported, a `video_player` + `chewie` player surface stays above the line selector and episode collection grid, resolving and playing selected streams (or falling back to the in-app WebView when native video parsing is disabled/omitted). When native episode parsing is disabled or omitted, selecting a search result navigates directly to the in-app WebView, skipping the empty native player screen. Cookie verification retries the interrupted stage once automatically; repeated challenges require an explicit retry.
+
+## Structure
+
+- `lib/modules/BgmSourceModule/BgmSourceModule.dart` — module barrel file.
+- `lib/modules/BgmSourceModule/src/BgmSourceModule.dart` — module version constant (`1.0.0`).
+- `lib/modules/BgmSourceModule/src/SourceModuleError.dart` — localized errors with Chinese display descriptions.
+- `lib/modules/BgmSourceModule/src/SourceModuleModels.dart` — `SourceCapabilitySummary`, `SourceSignatureMode`, `InstalledSourceRecord`, `SourceInstallOutcome`, `SourceStorageUsageSummary`, `SourceRemoteUpdateManifest`, `SourceUpdateCheckResult`.
+- `lib/modules/BgmSourceModule/src/SourceModuleStore.dart` — file-backed store managing `index.json`, `Packages/`, `Icons/`, and `SourceParserSession` instantiation.
+- `lib/modules/BgmSourceModule/src/SourceUpdateClient.dart` — remote `.zip` downloader and `updateUrl` YAML update checker/installer.
+- `lib/modules/BgmSourceModule/src/SourceIconLoader.dart` — local/remote icon loader with downsampling and memory caching.
+- `lib/modules/BgmSourceModule/src/SourceModuleTile.dart` — single-column source row with icon, metadata, capability badges, and enable switch.
+- `lib/modules/BgmSourceModule/src/SourceManagementPage.dart` — entry page for the `源` tab (import menu, reorder mode, swipe actions, empty state).
+- `lib/modules/BgmSourceModule/src/SourceDetailPage.dart` — inset-grouped detail page for inspecting metadata, triggering cookie verification, checking updates, clearing persistent storage, or uninstalling.
+- `lib/modules/BgmSourceModule/src/SourceWatchSheet.dart` — bottom-sheet source selection with cached icons, per-source sessions and inline results, a keyboard-aware bottom search field, result selection callback, and verification/retry flow.
+- `lib/modules/BgmSourceModule/src/SourcePlaybackPage.dart` — independent screen combining a fixed native player, line selection, and a wrapping episode collection, with stream resolution, bundled select-episode/load-failed player status illustrations, manual WebView fallback on episode load failure, and cookie verification/retry flow. Episodes flow horizontally, each stays on a single line (long titles truncate with an ellipsis) and wrap onto the next line when the remaining width is insufficient.
+- `lib/modules/BgmSourceModule/src/SourceNativePlayerView.dart` — internal player view built on `video_player` + `chewie`, exposing the orientation hook used by the app layer for fullscreen playback.
+- `lib/modules/BgmSourceModule/src/SourceWebViewDataStore.dart` — global persistent WebView data store shared across source browser WebViews (cookies, `localStorage`, `IndexedDB`, and disk-backed `sessionStorage`), isolated from `SourcePersistentStore` and other in-app requests, and unaffected by module uninstallation. Exposes `clearAllData()`.
+- `lib/modules/BgmSourceModule/src/SourceBrowserPage.dart` — in-app WebView fallback for non-native search, episode, and video stages backed by `SourceWebViewDataStore.shared`, preserving HTTP request method, headers, and body while injecting module-declared user scripts (`webView.scripts`) and persistent `sessionStorage` bridging without syncing cookies with `SourcePersistentStore`.
+- `lib/modules/BgmSourceModule/src/WebViewProgressBar.dart` — frame-eased progress bar for WebView loading.
+- `lib/modules/BgmSourceModule/resources/` — bundled player status images (`player_select_episode.png`, `player_load_failed.png`).
+- `test/modules/BgmSourceModule/` — placeholder tests.
+
+## Dependencies
+
+- `BgmCore`
+- `BgmLogger`
+- `BgmSourceParser`
+- `video_player` + `chewie` for playback. The player receives the resolved headers, effective User-Agent, and per-source cookies.
+- `dio` for downloads, `yaml` for update manifests, `archive` for packages
+- Blocked: WebView package for the browser fallback, cookie verification, and the shared WebView data store
+
+## Planned public API
+
+- `SourceModuleStore`:
+  - `defaultDirectoryURL` — `<app data>/BgmDownloader/SourceModules/`.
+  - `listSources(onlyEnabled:)` → `List<InstalledSourceRecord>`
+  - `source(forPackageName:)`
+  - `localIconData(forPackageName:)`
+  - `installedArchiveData(forPackageName:)` — raw `.zip` bytes of the installed archive, used by import/export backups.
+  - `loadPackage(forPackageName:, validateCompatibility:, verifyCryptographicSignature:)`
+  - `makeSession(forPackageName:, httpTransport:, runtimeConfiguration:)`
+  - `makeEnabledSessions(httpTransport:, runtimeConfiguration:)`
+  - `installOrUpdate(zipData:)` / `installOrUpdate(fromLocalFileURL:)`
+  - `setEnabled(enabled, forPackageName:)`
+  - `moveSource(from:, to:)`
+  - `storageUsage(forPackageName:)`
+  - `clearPersistentData(forPackageName:)`
+  - `uninstall(packageName:)` → whether an entry existed
+- `SourceUpdateClient`:
+  - `downloadZip(fromURLString:)` / `downloadZip(from:)`
+  - `downloadAndInstall(from:, expectedPackageName:, in:)` — downloads a remote `.zip`, verifies its cryptographic signature (when signed) and optional `expectedPackageName`, and installs/updates it via `SourceModuleStore` (enforcing publisher signature pinning on upgrades).
+  - `checkForUpdate(for:, currentParserVersion:)`
+  - `performUpdate(for:, using:, in:)`
+- `SourceManagementPage(store, updateClient, onInstallRecommendedSources)` — root UI for the `源` tab; exposes `reloadSources()` and `importSource(fromLocalFileURL:)`. When `onInstallRecommendedSources` is provided, the add menu and empty-state action sheet include "安装推荐模块".
+- `SourceDetailPage(record, store, updateClient, onDidUpdateRecord, onDidUninstall)` — detail and maintenance UI for one installed source.
+- `SourceWatchSheet(keyword, store)` — watch flow entry, presented by the app layer as a bottom sheet with a grabber and a close button. The app layer injects the shared source store and subject display title through `onWatchTapped`; no dependency on `BgmSubjectDetail` is introduced. `onSelectResult` supplies the existing `SourceParserSession` and selected `SourceSearchItem`, and `onOpenWebView` supplies the in-app WebView page when a source falls back to WebView during search; the app layer dismisses the source sheet and pushes the destination on the detail screen's navigation stack. Without host callbacks, the sheet presents playback or the in-app WebView full-screen instead of inside the draggable sheet.
+- `SourcePlaybackPage(session, item)` — native playback and episode selection for a search result; `SourcePlaybackPage.makeDestination(session, item)` routes directly to the in-app WebView when native episode parsing is not configured, or returns a `SourcePlaybackPage` otherwise.
+- `SourceWebViewDataStore`:
+  - `shared` — global persistent store used by `SourceBrowserPage` (isolated from `SourcePersistentStore` and the global cookie jar).
+  - `websiteDataStore` — underlying WebView data store.
+  - `clearAllData()` — clears all global WebView cookies, `localStorage`, `IndexedDB`, `sessionStorage`, and website caches.
+
+## Validation Policy
+
+Only syntax/file-format checks are run by default. Building and running tests require explicit user approval.

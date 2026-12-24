@@ -1,0 +1,91 @@
+# Architecture
+
+## Overview
+
+The app is an Android application written in Dart with Flutter. The project
+targets Android only; desktop and iOS are out of scope (iOS already exists as the
+native project `bgm_downloader_v6i`, which is the source of this port's design
+and documentation).
+
+Every feature lives under `lib/modules/<Module>/` as an independent module with
+its own barrel file, `src/` sources and `test/` directory. `lib/app/` composes
+modules into the root shell; `lib/main.dart` is the entry point.
+
+**Current state:** module skeletons only. Every module file contains `TODO`
+placeholders; no user interface and no behavior are implemented yet.
+
+## Dependency direction
+
+```
+lib/app  ->  feature modules  ->  BgmCore / BgmLogger
+```
+
+- `BgmCore` must not depend on feature modules.
+- Feature modules must not depend on each other unless explicitly approved (such as `BgmSourceModule -> BgmSourceParser`, `BgmImportExport -> BgmFavorite` + `BgmSourceModule` + `BgmURLRewrite`, and all feature modules -> `BgmLogger`).
+- Feature modules may depend only on `BgmCore`, `BgmLogger` and the approved
+  third-party libraries unless the user explicitly approves another dependency.
+
+## Module list
+
+| Module | Responsibility | Doc |
+| --- | --- | --- |
+| BgmCore | Shared foundation types/utilities | [BgmCore.md](BgmCore.md) |
+| BgmLogger | 4-level (`v/i/w/e`) logging, local persistence, and log viewer UI | [BgmLogger.md](BgmLogger.md) |
+| BgmCalendar | Bangumi calendar | [BgmCalendar.md](BgmCalendar.md) |
+| BgmSubjectDetail | Subject detail | [BgmSubjectDetail.md](BgmSubjectDetail.md) |
+| BgmComments | Bangumi subject 吐槽 fetch + parse + UI | [BgmComments.md](BgmComments.md) |
+| BgmSearch | Bangumi search | [BgmSearch.md](BgmSearch.md) |
+| BgmFavorite | Bangumi favorites | [BgmFavorite.md](BgmFavorite.md) |
+| BgmSourceParser | Search source ZIP/YAML/JS parser engine | [BgmSourceParser.md](BgmSourceParser.md) |
+| BgmSourceModule | Search source management | [BgmSourceModule.md](BgmSourceModule.md) |
+| BgmSettings | App settings | [BgmSettings.md](BgmSettings.md) |
+| BgmImportExport | Favorites + search source import/export | [BgmImportExport.md](BgmImportExport.md) |
+| BgmURLRewrite | URL rewrite rule store, engine, and management UI | [BgmURLRewrite.md](BgmURLRewrite.md) |
+| BgmOnboarding | First-launch onboarding sheet and preset module catalog | [BgmOnboarding.md](BgmOnboarding.md) |
+
+## App composition (planned)
+
+The root shell (`lib/app/`) is expected to expose four tabs: calendar, favorites,
+sources, and settings, backed by the entry widgets of `BgmCalendar`,
+`BgmFavorite`, `BgmSourceModule`, and `BgmSettings`. Tapping a subject pushes the
+`BgmSubjectDetail` page, with the `BgmComments` panel injected by the app layer,
+and the detail screen's favorite action presents the `BgmFavorite` editor. On
+first launch (until `OnboardingPreferences.hasCompletedOnboarding` is `true`),
+the shell presents the `BgmOnboarding` flow and defers the launch-time update
+check until it completes.
+
+None of this is implemented yet; the app layer currently holds `TODO`
+placeholders.
+
+## Third-party library mapping
+
+| Concern | iOS (`bgm_downloader_v6i`) | Android (this project) |
+| --- | --- | --- |
+| Video player | FSPlayer (FFmpeg) | `video_player` + `chewie` |
+| HTTP | `URLSession` | `dio` |
+| HTML parsing | SwiftSoup | `html` |
+| ZIP | ZIPFoundation / zlib | `archive` |
+| JSON | `JSONDecoder` / `JSONSerialization` | `dart:convert` |
+| YAML | in-house parser | `yaml` |
+| UI components | UIKit | Flutter + `liquid_glass_widgets` |
+| Script sandbox | JavaScriptCore | undecided (see open questions) |
+| In-app WebView | `WKWebView` | Android WebView (undecided package) |
+
+## Open questions
+
+These need a decision before the related modules can be implemented:
+
+1. **Source module script sandbox.** iOS runs module `script.js` on
+   JavaScriptCore. No approved Dart/JavaScript engine is on the dependency list
+   yet, so `BgmSourceParser` cannot execute module scripts until one is chosen.
+2. **In-app WebView package.** Source module WebView fallbacks and cookie
+   verification need an Android WebView; no WebView package is approved yet.
+3. **Crypto for signatures.** Ed25519 signature verification has no approved
+   Dart dependency.
+4. **Persistent storage.** Local stores (favorites, URL rewrite rules, source
+   modules, log files) need an approved approach for the app data directory.
+
+## Validation policy
+
+Only syntax/file-format validation is performed by default. Building, running,
+and test execution require explicit user approval.

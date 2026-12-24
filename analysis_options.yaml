@@ -5,3 +5,9 @@ analyzer:
     - build/**
     - windows/**
     - android/**
+
+linter:
+  rules:
+    # Module file names intentionally mirror the bgm_downloader_v6i Swift sources
+    # (for example SourceParserSession.dart) so each file maps 1:1 to its origin.
+    file_names: false
