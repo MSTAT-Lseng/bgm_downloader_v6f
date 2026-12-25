@@ -327,27 +327,40 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
     }
   }
 
-  Future<void> _presentAddActionSheet() async {
-    if (_isBusy || !mounted) return;
-    await showGlassConfirmationDialog<void>(
-      context: context,
-      title: '添加搜索源',
-      cancelLabel: '取消',
-      actions: <GlassConfirmationDialogAction>[
-        GlassConfirmationDialogAction(
-          label: '从本地文件导入 (.zip)',
-          onPressed: () => unawaited(_pickAndImportLocalZip()),
-        ),
-        GlassConfirmationDialogAction(
-          label: '从网络链接导入 (URL)',
-          onPressed: () => unawaited(_presentRemoteURLPrompt()),
-        ),
-        if (widget.onInstallRecommendedSources != null)
-          GlassConfirmationDialogAction(
-            label: '安装推荐模块',
-            onPressed: widget.onInstallRecommendedSources!,
+  void _runAddAction(VoidCallback close, VoidCallback action) {
+    close();
+    if (!_isBusy) action();
+  }
+
+  Widget _buildAddPopoverAction({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          height: 46,
+          child: Row(
+            children: <Widget>[
+              Icon(icon, size: 20),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 15),
+                ),
+              ),
+            ],
           ),
-      ],
+        ),
+      ),
     );
   }
 
@@ -642,29 +655,81 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                                 ),
                               ),
                               const SizedBox(height: 18),
-                              GlassButton.custom(
-                                style: GlassButtonStyle.prominent,
-                                height: 42,
-                                shape: const LiquidRoundedSuperellipse(
-                                  borderRadius: 21,
+                              GlassPopover(
+                                popoverWidth: 260,
+                                screenPadding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 12,
                                 ),
-                                enabled: !_isBusy,
-                                onTap: () =>
-                                    unawaited(_presentAddActionSheet()),
-                                child: const Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 20),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      Icon(CupertinoIcons.add, size: 18),
-                                      SizedBox(width: 6),
-                                      Text(
-                                        '添加搜索源',
-                                        style: TextStyle(
-                                          fontSize: 15.5,
-                                          fontWeight: FontWeight.w600,
+                                semanticLabel: '添加搜索源选项',
+                                triggerBuilder: (context, togglePopover) =>
+                                    GlassButton.custom(
+                                      style: GlassButtonStyle.prominent,
+                                      height: 42,
+                                      shape: const LiquidRoundedSuperellipse(
+                                        borderRadius: 21,
+                                      ),
+                                      enabled: !_isBusy,
+                                      onTap: togglePopover,
+                                      child: const Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: 20,
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: <Widget>[
+                                            Icon(CupertinoIcons.add, size: 18),
+                                            SizedBox(width: 6),
+                                            Text(
+                                              '添加搜索源',
+                                              style: TextStyle(
+                                                fontSize: 15.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
+                                    ),
+                                contentBuilder: (context, close) => Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 2,
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: <Widget>[
+                                      _buildAddPopoverAction(
+                                        icon: CupertinoIcons.folder,
+                                        label: '从本地文件导入 (.zip)',
+                                        onTap: () => _runAddAction(
+                                          close,
+                                          () => unawaited(
+                                            _pickAndImportLocalZip(),
+                                          ),
+                                        ),
+                                      ),
+                                      _buildAddPopoverAction(
+                                        icon: CupertinoIcons.link,
+                                        label: '从网络链接导入 (URL)',
+                                        onTap: () => _runAddAction(
+                                          close,
+                                          () => unawaited(
+                                            _presentRemoteURLPrompt(),
+                                          ),
+                                        ),
+                                      ),
+                                      if (widget.onInstallRecommendedSources !=
+                                          null)
+                                        _buildAddPopoverAction(
+                                          icon:
+                                              CupertinoIcons.arrow_down_to_line,
+                                          label: '安装推荐模块',
+                                          onTap: () => _runAddAction(
+                                            close,
+                                            widget.onInstallRecommendedSources!,
+                                          ),
+                                        ),
                                     ],
                                   ),
                                 ),
@@ -675,78 +740,75 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
                       ),
                     )
                   else
-                    SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      sliver: SliverToBoxAdapter(
-                        child: isReordering
-                            ? GlassReorderableList.grouped(
-                                surfaceStyle: GlassSurfaceStyle.solid,
-                                dividerIndent: 72.0,
-                                itemCount: _sources.length,
-                                onReorderItem: (oldIndex, newIndex) =>
-                                    unawaited(
-                                      _handleReorder(oldIndex, newIndex),
-                                    ),
-                                itemBuilder: (context, index) {
-                                  final record = _sources[index];
-                                  return ReorderableDelayedDragStartListener(
+                    SliverToBoxAdapter(
+                      child: isReordering
+                          ? GlassReorderableList.grouped(
+                              surfaceStyle: GlassSurfaceStyle.solid,
+                              dividerIndent: 72.0,
+                              itemCount: _sources.length,
+                              onReorderItem: (oldIndex, newIndex) =>
+                                  unawaited(_handleReorder(oldIndex, newIndex)),
+                              itemBuilder: (context, index) {
+                                final record = _sources[index];
+                                return ReorderableDelayedDragStartListener(
+                                  key: ValueKey<String>(record.packageName),
+                                  index: index,
+                                  child: SourceModuleTile(
+                                    record: record,
+                                    store: _store,
+                                    iconLoader: _iconLoader,
+                                    isReordering: true,
+                                  ),
+                                );
+                              },
+                            )
+                          : GlassGroupedSection(
+                              surfaceStyle: GlassSurfaceStyle.solid,
+                              margin: EdgeInsets.zero,
+                              shape: const LiquidRoundedSuperellipse(
+                                borderRadius: 0,
+                              ),
+                              children: <Widget>[
+                                for (final record in _sources)
+                                  GlassSwipeActions(
                                     key: ValueKey<String>(record.packageName),
-                                    index: index,
+                                    trailingActions: <GlassSwipeAction>[
+                                      GlassSwipeAction(
+                                        icon: const Icon(CupertinoIcons.trash),
+                                        label: const Text('卸载'),
+                                        isDestructive: true,
+                                        onTap: () => unawaited(
+                                          _confirmUninstall(record),
+                                        ),
+                                      ),
+                                      if (record.updateURL != null)
+                                        GlassSwipeAction(
+                                          icon: const Icon(
+                                            CupertinoIcons.arrow_2_circlepath,
+                                          ),
+                                          label: const Text('更新'),
+                                          backgroundColor: CupertinoColors
+                                              .systemBlue
+                                              .resolveFrom(context),
+                                          onTap: () =>
+                                              unawaited(_checkUpdate(record)),
+                                        ),
+                                    ],
                                     child: SourceModuleTile(
                                       record: record,
                                       store: _store,
                                       iconLoader: _iconLoader,
-                                      isReordering: true,
-                                    ),
-                                  );
-                                },
-                              )
-                            : GlassGroupedSection(
-                                surfaceStyle: GlassSurfaceStyle.solid,
-                                children: <Widget>[
-                                  for (final record in _sources)
-                                    GlassSwipeActions(
-                                      key: ValueKey<String>(record.packageName),
-                                      trailingActions: <GlassSwipeAction>[
-                                        if (record.updateURL != null)
-                                          GlassSwipeAction(
-                                            icon: const Icon(
-                                              CupertinoIcons.arrow_2_circlepath,
-                                            ),
-                                            label: const Text('更新'),
-                                            backgroundColor: CupertinoColors
-                                                .systemBlue
-                                                .resolveFrom(context),
-                                            onTap: () =>
-                                                unawaited(_checkUpdate(record)),
-                                          ),
-                                        GlassSwipeAction(
-                                          icon: const Icon(
-                                            CupertinoIcons.trash,
-                                          ),
-                                          label: const Text('卸载'),
-                                          isDestructive: true,
-                                          onTap: () => unawaited(
-                                            _confirmUninstall(record),
-                                          ),
+                                      onToggleEnabled: (isOn) => unawaited(
+                                        _handleToggleEnabled(
+                                          isOn,
+                                          record.packageName,
                                         ),
-                                      ],
-                                      child: SourceModuleTile(
-                                        record: record,
-                                        store: _store,
-                                        iconLoader: _iconLoader,
-                                        onToggleEnabled: (isOn) => unawaited(
-                                          _handleToggleEnabled(
-                                            isOn,
-                                            record.packageName,
-                                          ),
-                                        ),
-                                        onTap: () => _openDetail(record),
                                       ),
+                                      onTap: () => _openDetail(record),
                                     ),
-                                ],
-                              ),
-                      ),
+                                  ),
+                              ],
+                            ),
                     ),
                   SliverToBoxAdapter(child: SizedBox(height: bottomInset)),
                 ],

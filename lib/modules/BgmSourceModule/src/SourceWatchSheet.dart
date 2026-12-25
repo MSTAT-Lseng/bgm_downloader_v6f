@@ -475,7 +475,6 @@ class _SourceWatchSheetState extends State<SourceWatchSheet> {
     final secondaryLabel = CupertinoColors.secondaryLabel.resolveFrom(context);
     final tertiaryLabel = CupertinoColors.tertiaryLabel.resolveFrom(context);
     final systemBlue = CupertinoColors.systemBlue.resolveFrom(context);
-    final fillColor = CupertinoColors.tertiarySystemFill.resolveFrom(context);
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final safeBottom = MediaQuery.paddingOf(context).bottom;
     final scrollController = ScrollControllerProvider.of(context)?.controller;
@@ -680,41 +679,36 @@ class _SourceWatchSheetState extends State<SourceWatchSheet> {
                 16,
                 8,
                 16,
-                bottomInset > 0 ? 10 : (safeBottom + 10),
+                bottomInset > 0 ? 18 : (safeBottom + 24),
               ),
-              child: Container(
-                height: 44,
-                decoration: BoxDecoration(
-                  color: fillColor,
-                  borderRadius: BorderRadius.circular(12),
+              child: GlassTextField.search(
+                controller: _searchController,
+                focusNode: _searchFocusNode,
+                enabled: !_isBusy,
+                placeholder: '输入番剧名称',
+                prefixIcon: Icon(
+                  CupertinoIcons.search,
+                  size: 18,
+                  color: tertiaryLabel,
                 ),
-                alignment: Alignment.center,
-                child: CupertinoTextField(
-                  controller: _searchController,
-                  focusNode: _searchFocusNode,
-                  enabled: !_isBusy,
-                  placeholder: '输入番剧名称',
-                  textInputAction: TextInputAction.search,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  clearButtonMode: OverlayVisibilityMode.editing,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  prefix: Padding(
-                    padding: const EdgeInsets.only(left: 10),
-                    child: Icon(
-                      CupertinoIcons.search,
-                      size: 18,
-                      color: tertiaryLabel,
-                    ),
-                  ),
-                  decoration: const BoxDecoration(),
-                  style: TextStyle(fontSize: 16, color: labelColor),
-                  contextMenuBuilder: GlassEditMenu.adaptiveBuilder,
-                  magnifierConfiguration:
-                      GlassTextMagnifier.adaptiveConfiguration,
-                  onChanged: _handleSearchTextChanged,
-                  onSubmitted: _handleSearchSubmitted,
-                ),
+                suffixIcon: _searchController.text.isEmpty
+                    ? null
+                    : const Icon(CupertinoIcons.clear_circled_solid),
+                suffixSemanticLabel: '清除搜索内容',
+                onSuffixTap: () {
+                  _searchController.clear();
+                  _handleSearchTextChanged('');
+                },
+                autocorrect: false,
+                enableSuggestions: false,
+                surfaceStyle: GlassSurfaceStyle.glass,
+                textStyle: TextStyle(fontSize: 16, color: labelColor),
+                placeholderStyle: TextStyle(fontSize: 16, color: tertiaryLabel),
+                contextMenuBuilder: GlassEditMenu.adaptiveBuilder,
+                magnifierConfiguration:
+                    GlassTextMagnifier.adaptiveConfiguration,
+                onChanged: _handleSearchTextChanged,
+                onSubmitted: _handleSearchSubmitted,
               ),
             ),
           ],

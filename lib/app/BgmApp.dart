@@ -8,6 +8,7 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalCupertinoLocalizations, GlobalWidgetsLocalizations;
+import 'package:cupertino_ui/cupertino_ui.dart' as cupertino_ui;
 import 'package:material_ui/material_ui.dart';
 
 import 'MainTabShell.dart';
@@ -33,6 +34,7 @@ class BgmApp extends StatelessWidget {
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
+        cupertino_ui.GlobalCupertinoLocalizations.delegate,
       ],
       supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en', 'US')],
       builder: (context, child) {

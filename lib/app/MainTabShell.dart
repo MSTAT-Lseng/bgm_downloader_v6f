@@ -422,11 +422,15 @@ class _MainTabShellState extends State<MainTabShell> {
                     GlassMenuItem(
                       title: '从本地文件导入 (.zip)',
                       icon: const Icon(CupertinoIcons.folder),
+                      maxLines: 2,
+                      height: 56,
                       onTap: _sourcesController.importFromLocalPicker,
                     ),
                     GlassMenuItem(
                       title: '从网络链接导入 (URL)',
                       icon: const Icon(CupertinoIcons.link),
+                      maxLines: 2,
+                      height: 56,
                       onTap: _sourcesController.promptRemoteURLImport,
                     ),
                   ],
