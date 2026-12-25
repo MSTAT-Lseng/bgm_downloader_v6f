@@ -8,7 +8,8 @@ import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 import 'SubjectDetailInfoViews.dart';
 import 'SubjectEpisodeModels.dart';
 
-/// Presents [SubjectEpisodeDetailSheet] as a half/large solid modal sheet.
+/// Presents [SubjectEpisodeDetailSheet] as a half/large liquid glass modal
+/// sheet.
 Future<void> showSubjectEpisodeDetailSheet(
   BuildContext context, {
   required SubjectEpisode episode,
@@ -16,12 +17,15 @@ Future<void> showSubjectEpisodeDetailSheet(
   return GlassModalSheet.show<void>(
     context: context,
     initialState: GlassSheetState.half,
-    surfaceStyle: GlassSurfaceStyle.solid,
+    surfaceStyle: GlassSurfaceStyle.glass,
     detents: const <GlassSheetDetent>{
       GlassSheetDetent.medium,
       GlassSheetDetent.large,
     },
-    builder: (_) => SubjectEpisodeDetailSheet(episode: episode),
+    builder: (_) => InheritedGlassSurfaceStyle(
+      surfaceStyle: GlassSurfaceStyle.solid,
+      child: SubjectEpisodeDetailSheet(episode: episode),
+    ),
   );
 }
 
@@ -35,9 +39,7 @@ class SubjectEpisodeDetailSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final labelColor = CupertinoColors.label.resolveFrom(context);
     final secondaryLabel = CupertinoColors.secondaryLabel.resolveFrom(context);
-    final cardColor = CupertinoColors.secondarySystemBackground.resolveFrom(
-      context,
-    );
+    final cardColor = CupertinoColors.tertiarySystemFill.resolveFrom(context);
     final displayTitle = episode.displayTitle;
     final originalTitle = episode.distinctOriginalTitle;
     final typeText = episode.episodeType?.fullTitle ?? '其他';
@@ -53,7 +55,7 @@ class SubjectEpisodeDetailSheet extends StatelessWidget {
       child: Column(
         children: <Widget>[
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 12, 4),
+            padding: const EdgeInsets.fromLTRB(20, 10, 16, 6),
             child: Row(
               children: <Widget>[
                 const SizedBox(width: 40),

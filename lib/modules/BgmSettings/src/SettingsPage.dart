@@ -249,6 +249,11 @@ class _SettingsPageState extends State<SettingsPage> {
                         color: systemBlue,
                       ),
                       title: const Text('URL 重写'),
+                      titleStyle: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w400,
+                        color: labelColor,
+                      ),
                       trailing: GlassListTile.chevron,
                       onTap: _openURLRewrite,
                     ),
@@ -268,6 +273,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       color: systemBlue,
                     ),
                     title: const Text('启用日志'),
+                    titleStyle: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w400,
+                      color: labelColor,
+                    ),
                     trailing: GlassSwitch(
                       value: _isLoggingEnabled,
                       onChanged: _handleLoggingSwitchChanged,
@@ -278,11 +288,11 @@ class _SettingsPageState extends State<SettingsPage> {
                       CupertinoIcons.doc_text_search,
                       color: _isLoggingEnabled ? systemBlue : tertiaryLabel,
                     ),
-                    title: Text(
-                      '查看日志',
-                      style: TextStyle(
-                        color: _isLoggingEnabled ? labelColor : secondaryLabel,
-                      ),
+                    title: const Text('查看日志'),
+                    titleStyle: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w400,
+                      color: _isLoggingEnabled ? labelColor : secondaryLabel,
                     ),
                     trailing: GlassListTile.chevron,
                     onTap: _isLoggingEnabled

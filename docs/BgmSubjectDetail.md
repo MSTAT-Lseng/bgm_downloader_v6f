@@ -47,7 +47,7 @@ renders the subject detail screen.
   - Accepts `subjectID`, optional `preview: SubjectDetailPreview?`, `client`, `initialFavoriteState: SubjectFavoriteButtonState`, optional `favoriteStateProvider`, and action callbacks (`onFavoriteTapped`, `onWatchTapped`, `onMoreTapped`).
   - The app bar's trailing "更多" item presents a menu with "在 Bangumi 查看", which opens `https://bgm.tv/subject/{subjectID}` in the system browser and shows a message when the URL cannot be opened. `onMoreTapped` is not invoked.
   - Exposes `controller: SubjectDetailPageController` (`updateFavoriteState(...)`) to update the favorite button appearance immediately and refreshes via `favoriteStateProvider` on load.
-  - Exposes `showSubjectEpisodeDetailSheet(context, episode: ...)` to present episode metadata and description inside a solid half/large `GlassModalSheet`.
+  - Exposes `showSubjectEpisodeDetailSheet(context, episode: ...)` to present episode metadata and description inside a liquid glass half/large `GlassModalSheet`.
   - Exposes `commentsView` for injecting a 吐槽 panel from the app layer (e.g. `BgmComments.CommentsSection`). The detail module does not depend on `BgmComments`; when unset, the 吐槽 tab keeps its placeholder.
   - Exposes `onCommentsViewportChanged` after scrolling or layout while the injected comments panel is visible. The app layer forwards it to the comments panel for automatic pagination.
 - `SubjectFavoriteButtonState` / `SubjectFavoriteAccent` — decoupled display model for the favorite action button (`title`, `isFavorited`, `symbolName`, `accent`, plus `.notFavorited`).

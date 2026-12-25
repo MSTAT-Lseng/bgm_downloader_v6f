@@ -1,6 +1,8 @@
 // App
 // Root shell with four tabs: calendar / favorites / sources / settings.
-// TODO: Wire navigation between tabs and the subject detail page.
+// TODO: Wire navigation between tabs and remaining feature modules.
+
+import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoColors, CupertinoIcons;
@@ -10,6 +12,7 @@ import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 
 import '../modules/BgmCalendar/BgmCalendar.dart';
 import '../modules/BgmFavorite/BgmFavorite.dart';
+import '../modules/BgmLogger/BgmLogger.dart';
 import '../modules/BgmSettings/BgmSettings.dart';
 import '../modules/BgmSourceModule/BgmSourceModule.dart';
 import '../modules/BgmSubjectDetail/BgmSubjectDetail.dart';
@@ -26,8 +29,13 @@ class _MainTabShellState extends State<MainTabShell> {
   // Single source of truth for the tab labels, also used as the app bar title.
   static const List<String> _titles = <String>['日历', '收藏', '源', '设置'];
   static const double _appBarToolbarHeight = 60.0;
+  static final BgmLogger _logger = BgmLogger.module('App');
 
+  final FavoriteStore _favoriteStore = FavoriteStore();
+  final SubjectDetailClient _subjectDetailClient = SubjectDetailClient();
   final CalendarPageController _calendarController = CalendarPageController();
+  final FavoritesPageController _favoritesController =
+      FavoritesPageController();
   final ScrollController _settingsScrollController = ScrollController();
   late final List<Widget> _pages;
   int _selectedIndex = 0;
@@ -40,13 +48,29 @@ class _MainTabShellState extends State<MainTabShell> {
         controller: _calendarController,
         onSelectSubject: _openSubjectDetail,
       ),
-      const FavoritesPage(),
+      FavoritesPage(
+        store: _favoriteStore,
+        controller: _favoritesController,
+        metadataLoader: _loadFavoriteMetadata,
+        onSelectFavorite: _openSubjectDetailFromFavorite,
+      ),
       const SourceManagementPage(),
       SettingsPage(
         scrollController: _settingsScrollController,
         miscActions: SettingsMiscActions(onOpenURLRewrite: _openURLRewriteList),
       ),
     ];
+  }
+
+  Future<FavoriteSubjectMetadata> _loadFavoriteMetadata(int subjectID) async {
+    final detail = await _subjectDetailClient.fetchSubject(subjectID);
+    return FavoriteSubjectMetadata(
+      title: detail.displayTitle,
+      coverURL: detail.preferredCoverURL,
+      airDate: detail.date,
+      ratingScore: detail.rating.score,
+      ratingTotal: detail.rating.total,
+    );
   }
 
   void _openURLRewriteList() {
@@ -65,17 +89,208 @@ class _MainTabShellState extends State<MainTabShell> {
       ratingScore: subject.rating?.score,
       ratingTotal: subject.rating?.total,
     );
-    Navigator.of(context).push(
-      GlassPageRoute<void>(
-        builder: (_) =>
-            SubjectDetailPage(subjectID: subject.id, preview: preview),
+    _pushSubjectDetail(
+      subjectID: subject.id,
+      preview: preview,
+      initialFavoriteEntry: null,
+    );
+  }
+
+  void _openSubjectDetailFromFavorite(
+    FavoriteEntry entry,
+    FavoriteSubjectMetadata? metadata,
+  ) {
+    final preview = metadata == null
+        ? null
+        : SubjectDetailPreview(
+            title: metadata.title,
+            coverURL: metadata.coverURL,
+            airDate: metadata.airDate,
+            ratingScore: metadata.ratingScore,
+            ratingTotal: metadata.ratingTotal,
+          );
+    _logger.v('Navigating from Favorites to subject ${entry.subjectID}');
+    _pushSubjectDetail(
+      subjectID: entry.subjectID,
+      preview: preview,
+      initialFavoriteEntry: entry,
+    );
+  }
+
+  void _pushSubjectDetail({
+    required int subjectID,
+    SubjectDetailPreview? preview,
+    FavoriteEntry? initialFavoriteEntry,
+  }) {
+    final detailController = SubjectDetailPageController();
+    var isPresentingFavoriteEditor = false;
+
+    final route = GlassPageRoute<void>(
+      builder: (routeContext) => SubjectDetailPage(
+        subjectID: subjectID,
+        preview: preview,
+        client: _subjectDetailClient,
+        controller: detailController,
+        initialFavoriteState: _makeFavoriteButtonState(initialFavoriteEntry),
+        favoriteStateProvider: () async {
+          try {
+            final entry = await _favoriteStore.favorite(subjectID);
+            return _makeFavoriteButtonState(entry);
+          } catch (error, stackTrace) {
+            _logger.e(
+              'Failed to refresh favorite state for subject $subjectID',
+              error: error,
+              stackTrace: stackTrace,
+            );
+            return SubjectFavoriteButtonState.notFavorited;
+          }
+        },
+        onFavoriteTapped: (detail) {
+          if (isPresentingFavoriteEditor) {
+            return;
+          }
+          isPresentingFavoriteEditor = true;
+          unawaited(
+            _presentFavoriteEditor(
+              routeContext: routeContext,
+              detailController: detailController,
+              subjectID: subjectID,
+              detail: detail,
+              preview: preview,
+            ).whenComplete(() => isPresentingFavoriteEditor = false),
+          );
+        },
       ),
     );
+
+    unawaited(
+      Navigator.of(context).push(route).whenComplete(detailController.dispose),
+    );
+  }
+
+  Future<void> _presentFavoriteEditor({
+    required BuildContext routeContext,
+    required SubjectDetailPageController detailController,
+    required int subjectID,
+    required SubjectDetail? detail,
+    required SubjectDetailPreview? preview,
+  }) async {
+    final FavoriteEntry? existingEntry;
+    try {
+      existingEntry = await _favoriteStore.favorite(subjectID);
+    } catch (error, stackTrace) {
+      _logger.e(
+        'Failed to read favorite entry for subject $subjectID',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (!routeContext.mounted) {
+        return;
+      }
+      await GlassDialog.show<void>(
+        context: routeContext,
+        title: '读取收藏失败',
+        message: error.toString(),
+        actions: <GlassDialogAction>[
+          GlassDialogAction(
+            label: '好',
+            isPrimary: true,
+            onPressed: () => Navigator.of(routeContext).pop(),
+          ),
+        ],
+      );
+      return;
+    }
+
+    if (!routeContext.mounted) {
+      return;
+    }
+
+    final subjectTitle = detail?.displayTitle ?? preview?.title;
+    await showFavoriteEditorSheet(
+      routeContext,
+      subjectID: subjectID,
+      subjectTitle: subjectTitle,
+      existingEntry: existingEntry,
+      store: _favoriteStore,
+      onDidSave: (savedEntry) {
+        detailController.updateFavoriteState(
+          _makeFavoriteButtonState(savedEntry),
+        );
+        final metadata = _makeFavoriteMetadata(
+          detail: detail,
+          preview: preview,
+        );
+        if (metadata != null) {
+          _favoritesController.updateCachedMetadata(metadata, subjectID);
+        }
+        _favoritesController.reloadFavorites();
+      },
+      onDidRemove: () {
+        detailController.updateFavoriteState(
+          SubjectFavoriteButtonState.notFavorited,
+        );
+        _favoritesController.reloadFavorites();
+      },
+    );
+  }
+
+  static SubjectFavoriteButtonState _makeFavoriteButtonState(
+    FavoriteEntry? entry,
+  ) {
+    if (entry == null) {
+      return SubjectFavoriteButtonState.notFavorited;
+    }
+    final title = entry.rating != null
+        ? '${entry.status.displayName} · ${entry.rating}分'
+        : entry.status.displayName;
+    final accent = switch (entry.status) {
+      FavoriteStatus.wish => SubjectFavoriteAccent.pink,
+      FavoriteStatus.doing => SubjectFavoriteAccent.blue,
+      FavoriteStatus.collect => SubjectFavoriteAccent.green,
+      FavoriteStatus.onHold => SubjectFavoriteAccent.orange,
+      FavoriteStatus.dropped => SubjectFavoriteAccent.gray,
+    };
+
+    return SubjectFavoriteButtonState(
+      title: title,
+      isFavorited: true,
+      icon: entry.status.icon,
+      symbolName: entry.status.symbolName,
+      accent: accent,
+    );
+  }
+
+  static FavoriteSubjectMetadata? _makeFavoriteMetadata({
+    required SubjectDetail? detail,
+    required SubjectDetailPreview? preview,
+  }) {
+    if (detail != null) {
+      return FavoriteSubjectMetadata(
+        title: detail.displayTitle,
+        coverURL: detail.preferredCoverURL,
+        airDate: detail.date,
+        ratingScore: detail.rating.score,
+        ratingTotal: detail.rating.total,
+      );
+    }
+    final trimmedTitle = preview?.title?.trim() ?? '';
+    if (trimmedTitle.isNotEmpty) {
+      return FavoriteSubjectMetadata(
+        title: trimmedTitle,
+        coverURL: preview?.coverURL,
+        airDate: preview?.airDate,
+        ratingScore: preview?.ratingScore,
+        ratingTotal: preview?.ratingTotal,
+      );
+    }
+    return null;
   }
 
   @override
   void dispose() {
     _calendarController.dispose();
+    _favoritesController.dispose();
     _settingsScrollController.dispose();
     super.dispose();
   }
@@ -83,6 +298,7 @@ class _MainTabShellState extends State<MainTabShell> {
   @override
   Widget build(BuildContext context) {
     final isCalendarTab = _selectedIndex == 0;
+    final isFavoritesTab = _selectedIndex == 1;
     final isSettingsTab = _selectedIndex == 3;
     final backgroundColor = isSettingsTab
         ? CupertinoColors.systemGroupedBackground.resolveFrom(context)
@@ -97,6 +313,8 @@ class _MainTabShellState extends State<MainTabShell> {
         toolbarHeight: _appBarToolbarHeight,
         scrollController: isCalendarTab
             ? _calendarController.scrollController
+            : isFavoritesTab
+            ? _favoritesController.scrollController
             : isSettingsTab
             ? _settingsScrollController
             : null,
