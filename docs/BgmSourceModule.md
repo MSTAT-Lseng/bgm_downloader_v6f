@@ -2,7 +2,7 @@
 
 ## Status
 
-Skeleton only. Files contain `TODO` placeholders; no behavior is implemented.
+Backend implemented (`BgmSourceModule.dart`, `SourceModuleError.dart`, `SourceModuleModels.dart`, `SourceModuleStore.dart`, `SourceUpdateClient.dart`). All UI pages, tiles, `SourceIconLoader`, `SourceBrowserPage`, and `SourceWebViewDataStore` remain `TODO` placeholders.
 
 ## Responsibility
 

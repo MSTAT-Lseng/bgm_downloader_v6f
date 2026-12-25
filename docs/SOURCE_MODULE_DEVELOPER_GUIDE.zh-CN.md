@@ -6,12 +6,12 @@
 
 ---
 
-> **Android 移植说明。** 本文档从 iOS 工程 `bgm_downloader_v6i` 原样移植而来：在 iOS 上，
-> 模块脚本运行于 Apple `JavaScriptCore`，HTML 解析使用 `SwiftSoup`，回退方案为 `WKWebView`。
-> Android 端的脚本沙箱与内置 WebView 尚未确定（见 [ARCHITECTURE.md](ARCHITECTURE.md)），
-> HTML 解析将改用 Dart 的 `html` 包而非 `SwiftSoup`。请把下文中的模块格式、manifest 字段与
-> 数据契约视为目标规范；与引擎相关的细节（选择器覆盖范围、WebView 注入方式）在 Android 引擎
-> 确定后可能调整。为保持与既有模块兼容，涉及 iOS 行为的原文均予以保留。
+> **Android / Flutter 移植说明。** 搜索源后端解析器（`BgmSourceParser`）与非 UI 模块管理
+> （`BgmSourceModule`）已改用 QuickJS（`flutter_js`）与 Dart 的 `html` 包，替代 iOS 上的
+> `JavaScriptCore` + `SwiftSoup`。有关运行时环境识别以及与 iOS 的差异（CSS 选择器、Element 方法、
+> QuickJS、HTTP 响应头大小写与字符集），请查阅英文文档
+> [SOURCE_MODULE_FLUTTER_DIFFERENCES.md](SOURCE_MODULE_FLUTTER_DIFFERENCES.md)。
+> 内置 WebView 依赖包仍待确定（见 [ARCHITECTURE.md](ARCHITECTURE.md)）。
 
 ---
 
@@ -490,6 +490,8 @@ env.sourceName     // "示例番剧源"
 env.versionName    // "1.2.0"
 env.versionCode    // 3
 env.parserVersion  // "1.0.0"
+env.runtime        // Flutter/Android 端为 "flutter"，iOS 端为 undefined
+env.htmlEngine     // Flutter/Android 端为 "dart-html"，iOS 端为 undefined
 env.userAgent      // 当前执行功能实际生效的 User-Agent
 env.manifest       // 完整的 manifest.yaml 解析对象（可通过 env.manifest.extra 读取自定义扩展字段）
 ```

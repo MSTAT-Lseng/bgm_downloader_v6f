@@ -6,15 +6,12 @@ This guide covers everything needed to design, code, sign, test, and package a S
 
 ---
 
-> **Android port note.** This guide is carried over verbatim from the iOS project
-> `bgm_downloader_v6i`, where modules run on Apple `JavaScriptCore` with `SwiftSoup`
-> and fall back to `WKWebView`. On Android the script sandbox and the in-app WebView
-> are not decided yet (see [ARCHITECTURE.md](ARCHITECTURE.md)), and HTML parsing uses
-> the Dart `html` package instead of `SwiftSoup`. Treat the module format, manifest
-> schema, and data contracts below as the target; the engine-specific details
-> (selector coverage, WebView injection) may change once the Android engine is
-> chosen. The iOS originals are kept where they describe behavior that must stay
-> compatible with existing modules.
+> **Android / Flutter port note.** The backend parser (`BgmSourceParser`) and non-UI
+> source management (`BgmSourceModule`) run on QuickJS (`flutter_js`) with Dart's `html`
+> package instead of `JavaScriptCore` + `SwiftSoup`. For runtime detection and differences
+> from iOS (CSS selector gaps, Element methods, QuickJS quirks, HTTP header casing, and
+> charset coverage), see [SOURCE_MODULE_FLUTTER_DIFFERENCES.md](SOURCE_MODULE_FLUTTER_DIFFERENCES.md).
+> The in-app WebView package is still undecided (see [ARCHITECTURE.md](ARCHITECTURE.md)).
 
 ---
 
@@ -497,6 +494,8 @@ env.sourceName     // "示例动漫源"
 env.versionName    // "1.2.0"
 env.versionCode    // 3
 env.parserVersion  // "1.0.0"
+env.runtime        // "flutter" on Flutter/Android; undefined on iOS
+env.htmlEngine     // "dart-html" on Flutter/Android; undefined on iOS
 env.userAgent      // Effective User-Agent for the current feature call
 env.manifest       // Full parsed manifest.yaml object (including env.manifest.extra)
 ```

@@ -2,7 +2,7 @@
 
 ## Status
 
-Skeleton only. Files contain `TODO` placeholders; no behavior is implemented.
+Backend implemented (ZIP, YAML, manifest, version ranges, Ed25519/token signature verification, persistent store, `dio` HTTP transport, `charset` decoder, `package:html` DOM bridge, QuickJS + `Mailbox` isolated JS runtime, and `SourceParserSession`). `SourceCookieVerificationPage` remains a `TODO` placeholder pending WebView package selection.
 
 ## Responsibility
 
@@ -11,29 +11,30 @@ Unpacks, validates, and executes `.zip`-packaged search source modules across th
 For authoring `.zip` source modules, see:
 - English Developer Guide: [SOURCE_MODULE_DEVELOPER_GUIDE.md](SOURCE_MODULE_DEVELOPER_GUIDE.md)
 - Chinese Developer Guide: [SOURCE_MODULE_DEVELOPER_GUIDE.zh-CN.md](SOURCE_MODULE_DEVELOPER_GUIDE.zh-CN.md)
+- Flutter Runtime Differences: [SOURCE_MODULE_FLUTTER_DIFFERENCES.md](SOURCE_MODULE_FLUTTER_DIFFERENCES.md)
 
 ## Technical selection
 
 | Layer | iOS (`bgm_downloader_v6i`) | Android (this project) | Notes |
 | --- | --- | --- | --- |
-| Package container | `.zip` via system `zlib` | `archive` package | Entry-count, per-entry, and total size limits plus zip-slip rejection. |
+| Package container | `.zip` via system `zlib` | `archive` package | Entry-count, per-entry, and total size limits, CRC-32 verification, and zip-slip rejection. |
 | Module manifest | in-house YAML 1.2 parser | `yaml` package | Human-friendly declarative metadata with comments and block scalars. |
-| Module scripting | ES6+ JavaScript on JavaScriptCore | **undecided** | No approved Dart/JavaScript engine exists yet; see open questions below. |
-| HTML DOM parsing | SwiftSoup | `html` package | CSS selector queries (`querySelector`, `querySelectorAll`, text, attributes, absolute URLs). Selector coverage differs from SwiftSoup. |
-| Persistent storage | atomic JSON per `packageName` | JSON per `packageName` via `dart:convert` | Shared across all features of the same module, isolated across packages. |
-| Cookie verification | `WKWebView` | Android WebView (**package undecided**) | Isolated cookie store; cookies saved into the module's persistent store when the user taps "完成验证". |
-| Update verification | CryptoKit Ed25519 + token pinning | **undecided** | Requires an approved Ed25519/SHA-256 dependency. |
+| Module scripting | ES6+ JavaScript on JavaScriptCore | `flutter_js` (QuickJS via FFI) + `native_synchronization` (`Mailbox`) | Runs in a dedicated worker isolate; blocking RPC preserves iOS-compatible synchronous JS APIs. Network polyfills (`fetch`/`XHR`) are disabled. |
+| HTML DOM parsing | SwiftSoup | `html` package | CSS selector queries (`select`, `selectFirst`, text, attributes, absolute URLs). See [SOURCE_MODULE_FLUTTER_DIFFERENCES.md](SOURCE_MODULE_FLUTTER_DIFFERENCES.md) for gaps vs SwiftSoup. |
+| Charset decoding | CoreFoundation | `charset` package | UTF-8, GBK/GB2312/GB18030, Shift_JIS, EUC-JP, EUC-KR, Latin-1, Windows-125x. Note: `Big5` is not included in `charset` 2.0.1. |
+| Persistent storage | atomic JSON per `packageName` | atomic JSON per `packageName` via `dart:convert` | Shared across all features of the same module, isolated across packages. |
+| Cookie verification | `WKWebView` | Android WebView (**package undecided**) | `SourceCookieVerificationPage` remains a `TODO` placeholder. |
+| Update verification | CryptoKit Ed25519 + token pinning | `crypto` + `cryptography` | SHA-256/MD5/SHA-1/HMAC-SHA256 via `crypto`; Ed25519 verification via `cryptography`. |
+
+### Isolate + Mailbox Architecture
+
+Each JS invocation spawns a dedicated background `Isolate` hosting a fresh `QuickJsRuntime2` instance (without `enableFetch()` or `enableHandlePromises()`). Local operations (`html`, `codec`, `url.resolve`, `require`, control flags) execute synchronously inside the worker. Remote operations (`http.request`, `storage.*`, `cookies.*`, `bgm.clearCookiesSilent`) send a request to the main isolate over `SendPort` and block synchronously on a `native_synchronization` `Mailbox.take()` call while the main isolate performs async I/O and replies with a JSON envelope. Console messages are forwarded asynchronously via `SendPort` to `BgmLogger` without blocking.
+
+The JS runtime injects `env.runtime = "flutter"` and `env.htmlEngine = "dart-html"` (both are `undefined` on iOS) so module authors can handle engine differences.
 
 ### Open questions
 
-1. Which JavaScript engine runs module `script.js`? This determines whether the
-   `html`/`http`/`storage`/`cookies`/`codec` runtime globals can be provided at
-   all, and whether modules written for the iOS engine remain compatible.
-2. Which WebView package backs the WebView fallbacks and cookie verification?
-3. Which crypto package verifies Ed25519 signatures and SHA-256 digests?
-
-Until these are answered, only the non-script parts (ZIP unpacking, manifest
-parsing, value model, version ranges) can be implemented.
+1. Which WebView package backs the WebView fallbacks and cookie verification?
 
 ## Structure
 
