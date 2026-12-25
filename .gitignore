@@ -47,6 +47,10 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
+# Generated Android plugin compatibility copies
+/android/plugin-compat/
+/android/build/
+
 # Local release signing secrets
 /key.properties
 /bgm-downloader-release.p12

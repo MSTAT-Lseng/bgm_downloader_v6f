@@ -32,10 +32,13 @@ class _MainTabShellState extends State<MainTabShell> {
   static final BgmLogger _logger = BgmLogger.module('App');
 
   final FavoriteStore _favoriteStore = FavoriteStore();
+  final SourceModuleStore _sourceModuleStore = SourceModuleStore();
   final SubjectDetailClient _subjectDetailClient = SubjectDetailClient();
   final CalendarPageController _calendarController = CalendarPageController();
   final FavoritesPageController _favoritesController =
       FavoritesPageController();
+  final SourceManagementPageController _sourcesController =
+      SourceManagementPageController();
   final ScrollController _settingsScrollController = ScrollController();
   late final List<Widget> _pages;
   int _selectedIndex = 0;
@@ -43,6 +46,7 @@ class _MainTabShellState extends State<MainTabShell> {
   @override
   void initState() {
     super.initState();
+    _sourcesController.addListener(_handleSourcesControllerChanged);
     _pages = <Widget>[
       CalendarPage(
         controller: _calendarController,
@@ -54,12 +58,24 @@ class _MainTabShellState extends State<MainTabShell> {
         metadataLoader: _loadFavoriteMetadata,
         onSelectFavorite: _openSubjectDetailFromFavorite,
       ),
-      const SourceManagementPage(),
+      SourceManagementPage(
+        store: _sourceModuleStore,
+        controller: _sourcesController,
+      ),
       SettingsPage(
         scrollController: _settingsScrollController,
-        miscActions: SettingsMiscActions(onOpenURLRewrite: _openURLRewriteList),
+        miscActions: SettingsMiscActions(
+          onOpenURLRewrite: _openURLRewriteList,
+          onClearWebViewCache: SourceWebViewDataStore.shared.clearAllData,
+        ),
       ),
     ];
+  }
+
+  void _handleSourcesControllerChanged() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   Future<FavoriteSubjectMetadata> _loadFavoriteMetadata(int subjectID) async {
@@ -158,6 +174,41 @@ class _MainTabShellState extends State<MainTabShell> {
               detail: detail,
               preview: preview,
             ).whenComplete(() => isPresentingFavoriteEditor = false),
+          );
+        },
+        onWatchTapped: (detail) {
+          final keyword = detail?.displayTitle ?? preview?.title ?? '';
+          _logger.i(
+            'Opening watch sheet for subject $subjectID (keyword=$keyword)',
+          );
+          final navigator = Navigator.of(routeContext);
+          void dismissSheetAndPush(Widget destination) {
+            navigator.pop();
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!routeContext.mounted) {
+                return;
+              }
+              unawaited(
+                Navigator.of(routeContext)
+                    .push(GlassPageRoute<void>(builder: (_) => destination)),
+              );
+            });
+          }
+
+          unawaited(
+            showSourceWatchSheet(
+              routeContext,
+              keyword: keyword,
+              store: _sourceModuleStore,
+              onSelectResult: (session, item) {
+                final destination = SourcePlaybackPage.makeDestination(
+                  session: session,
+                  item: item,
+                );
+                dismissSheetAndPush(destination);
+              },
+              onOpenWebView: dismissSheetAndPush,
+            ),
           );
         },
       ),
@@ -289,8 +340,10 @@ class _MainTabShellState extends State<MainTabShell> {
 
   @override
   void dispose() {
+    _sourcesController.removeListener(_handleSourcesControllerChanged);
     _calendarController.dispose();
     _favoritesController.dispose();
+    _sourcesController.dispose();
     _settingsScrollController.dispose();
     super.dispose();
   }
@@ -299,10 +352,12 @@ class _MainTabShellState extends State<MainTabShell> {
   Widget build(BuildContext context) {
     final isCalendarTab = _selectedIndex == 0;
     final isFavoritesTab = _selectedIndex == 1;
+    final isSourcesTab = _selectedIndex == 2;
     final isSettingsTab = _selectedIndex == 3;
     final backgroundColor = isSettingsTab
         ? CupertinoColors.systemGroupedBackground.resolveFrom(context)
         : CupertinoColors.systemBackground.resolveFrom(context);
+    final labelColor = CupertinoColors.label.resolveFrom(context);
     return GlassScaffold(
       // Explicit so the scroll edge fade never falls back to the near-black
       // CupertinoTheme.scaffoldBackgroundColor. The dynamic color resolves
@@ -315,8 +370,40 @@ class _MainTabShellState extends State<MainTabShell> {
             ? _calendarController.scrollController
             : isFavoritesTab
             ? _favoritesController.scrollController
+            : isSourcesTab
+            ? _sourcesController.scrollController
             : isSettingsTab
             ? _settingsScrollController
+            : null,
+        leading: (isSourcesTab && _sourcesController.canReorder)
+            ? GlassButton.custom(
+                surfaceStyle: GlassSurfaceStyle.glass,
+                useOwnLayer: true,
+                quality: GlassQuality.premium,
+                style: _sourcesController.isReordering
+                    ? GlassButtonStyle.prominent
+                    : GlassButtonStyle.filled,
+                height: 40.0,
+                shape: const LiquidRoundedSuperellipse(borderRadius: 20),
+                stretch: 0.12,
+                enabled: !_sourcesController.isBusy,
+                onTap: _sourcesController.toggleReordering,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Text(
+                    _sourcesController.isReordering ? '完成' : '排序',
+                    style: TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: _sourcesController.isReordering
+                          ? FontWeight.w600
+                          : FontWeight.w500,
+                      color: _sourcesController.isReordering
+                          ? null
+                          : labelColor,
+                    ),
+                  ),
+                ),
+              )
             : null,
         actions: isCalendarTab
             ? <Widget>[
@@ -324,6 +411,25 @@ class _MainTabShellState extends State<MainTabShell> {
                   icon: const Icon(CupertinoIcons.search),
                   semanticLabel: '搜索番剧',
                   onPressed: _calendarController.toggleSearch,
+                ),
+              ]
+            : isSourcesTab
+            ? <Widget>[
+                GlassPullDownButton(
+                  icon: const Icon(CupertinoIcons.add),
+                  menuSemanticLabel: '添加搜索源',
+                  items: <GlassMenuItem>[
+                    GlassMenuItem(
+                      title: '从本地文件导入 (.zip)',
+                      icon: const Icon(CupertinoIcons.folder),
+                      onTap: _sourcesController.importFromLocalPicker,
+                    ),
+                    GlassMenuItem(
+                      title: '从网络链接导入 (URL)',
+                      icon: const Icon(CupertinoIcons.link),
+                      onTap: _sourcesController.promptRemoteURLImport,
+                    ),
+                  ],
                 ),
               ]
             : null,

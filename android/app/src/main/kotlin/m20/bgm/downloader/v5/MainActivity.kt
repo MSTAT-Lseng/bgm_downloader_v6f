@@ -1,5 +1,6 @@
 package m20.bgm.downloader.v5
 
+import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -13,17 +14,23 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.FileOutputStream
 
 class MainActivity : FlutterActivity() {
     companion object {
         private const val SYSTEM_PROXY_CHANNEL = "m20.bgm.downloader.v5/system_proxy"
         private const val EXTERNAL_URL_CHANNEL = "m20.bgm.downloader.v5/external_url"
         private const val SHARE_CHANNEL = "m20.bgm.downloader.v5/share"
+        private const val FILE_PICKER_CHANNEL = "m20.bgm.downloader.v5/file_picker"
+        private const val REQUEST_CODE_PICK_ZIP = 6011
+        private const val MAX_PICKED_ZIP_BYTES = 64L * 1024L * 1024L
     }
 
     private var proxyChannel: MethodChannel? = null
     private var externalUrlChannel: MethodChannel? = null
     private var shareChannel: MethodChannel? = null
+    private var filePickerChannel: MethodChannel? = null
+    private var pendingZipPickerResult: MethodChannel.Result? = null
     private var proxyChangeReceiver: BroadcastReceiver? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -70,7 +77,93 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        val pickerChannel = MethodChannel(messenger, FILE_PICKER_CHANNEL)
+        filePickerChannel = pickerChannel
+        pickerChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "pickZipFile" -> launchZipPicker(result)
+                else -> result.notImplemented()
+            }
+        }
+
         registerProxyChangeReceiver()
+    }
+
+    private fun launchZipPicker(result: MethodChannel.Result) {
+        if (pendingZipPickerResult != null) {
+            result.error("ALREADY_ACTIVE", "File picker is already active", null)
+            return
+        }
+        pendingZipPickerResult = result
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(
+                    Intent.EXTRA_MIME_TYPES,
+                    arrayOf(
+                        "application/zip",
+                        "application/x-zip-compressed",
+                        "application/octet-stream",
+                    ),
+                )
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQUEST_CODE_PICK_ZIP)
+        } catch (error: Exception) {
+            pendingZipPickerResult = null
+            result.error("LAUNCH_FAILED", error.localizedMessage ?: "Failed to open file picker", null)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_CODE_PICK_ZIP) {
+            return
+        }
+        val pending = pendingZipPickerResult ?: return
+        pendingZipPickerResult = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            pending.success(null)
+            return
+        }
+        val resolver = contentResolver
+        val tempFile = File(cacheDir, "picked_source_${System.currentTimeMillis()}.zip")
+        Thread {
+            try {
+                val input = resolver.openInputStream(uri)
+                    ?: throw IllegalStateException("Unable to open selected file stream")
+                input.use { stream ->
+                    FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(16 * 1024)
+                        var totalBytes = 0L
+                        while (true) {
+                            val read = stream.read(buffer)
+                            if (read <= 0) break
+                            totalBytes += read
+                            if (totalBytes > MAX_PICKED_ZIP_BYTES) {
+                                throw IllegalStateException("Selected ZIP exceeds 64 MB limit")
+                            }
+                            output.write(buffer, 0, read)
+                        }
+                        output.flush()
+                    }
+                }
+                runOnUiThread {
+                    pending.success(tempFile.absolutePath)
+                }
+            } catch (error: Exception) {
+                try {
+                    if (tempFile.exists()) tempFile.delete()
+                } catch (_: Exception) {
+                }
+                runOnUiThread {
+                    pending.error("READ_FAILED", error.localizedMessage ?: "Failed to copy selected file", null)
+                }
+            }
+        }.start()
     }
 
     override fun onResume() {
@@ -86,6 +179,9 @@ class MainActivity : FlutterActivity() {
         externalUrlChannel = null
         shareChannel?.setMethodCallHandler(null)
         shareChannel = null
+        filePickerChannel?.setMethodCallHandler(null)
+        filePickerChannel = null
+        pendingZipPickerResult = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -97,6 +193,9 @@ class MainActivity : FlutterActivity() {
         externalUrlChannel = null
         shareChannel?.setMethodCallHandler(null)
         shareChannel = null
+        filePickerChannel?.setMethodCallHandler(null)
+        filePickerChannel = null
+        pendingZipPickerResult = null
         super.onDestroy()
     }
 

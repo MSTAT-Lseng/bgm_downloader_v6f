@@ -2,7 +2,7 @@
 
 ## Status
 
-Backend implemented (ZIP, YAML, manifest, version ranges, Ed25519/token signature verification, persistent store, `dio` HTTP transport, `charset` decoder, `package:html` DOM bridge, QuickJS + `Mailbox` isolated JS runtime, and `SourceParserSession`). `SourceCookieVerificationPage` remains a `TODO` placeholder pending WebView package selection.
+Implemented (backend parser + JS runtime + `SourceCookieVerificationPage`).
 
 ## Responsibility
 
@@ -23,7 +23,7 @@ For authoring `.zip` source modules, see:
 | HTML DOM parsing | SwiftSoup | `html` package | CSS selector queries (`select`, `selectFirst`, text, attributes, absolute URLs). See [SOURCE_MODULE_FLUTTER_DIFFERENCES.md](SOURCE_MODULE_FLUTTER_DIFFERENCES.md) for gaps vs SwiftSoup. |
 | Charset decoding | CoreFoundation | `charset` package | UTF-8, GBK/GB2312/GB18030, Shift_JIS, EUC-JP, EUC-KR, Latin-1, Windows-125x. Note: `Big5` is not included in `charset` 2.0.1. |
 | Persistent storage | atomic JSON per `packageName` | atomic JSON per `packageName` via `dart:convert` | Shared across all features of the same module, isolated across packages. |
-| Cookie verification | `WKWebView` | Android WebView (**package undecided**) | `SourceCookieVerificationPage` remains a `TODO` placeholder. |
+| Cookie verification | `WKWebView` | `flutter_inappwebview` | Snapshots existing cookies for the verification URL before seeding, tracks visited origins, persists collected cookies into the module's store, and restores prior cookies on close/cancel (avoids Android incognito wiping the global cookie singleton). |
 | Update verification | CryptoKit Ed25519 + token pinning | `crypto` + `cryptography` | SHA-256/MD5/SHA-1/HMAC-SHA256 via `crypto`; Ed25519 verification via `cryptography`. |
 
 ### Isolate + Mailbox Architecture
@@ -34,7 +34,7 @@ The JS runtime injects `env.runtime = "flutter"` and `env.htmlEngine = "dart-htm
 
 ### Open questions
 
-1. Which WebView package backs the WebView fallbacks and cookie verification?
+None currently.
 
 ## Structure
 

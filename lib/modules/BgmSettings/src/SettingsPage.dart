@@ -1,6 +1,6 @@
 // BgmSettings
 // Basic app information, update check, official website entry, and log settings.
-// TODO: Implement 关于应用, 导入导出, 自动检查更新, 清理 WebView 缓存, and 开源 groups.
+// TODO: Implement 关于应用, 导入导出, 自动检查更新, and 开源 groups.
 
 import 'dart:async';
 
@@ -17,9 +17,9 @@ import '../../BgmLogger/BgmLogger.dart';
 /// wires these closures and leaves them `null` when unavailable.
 class SettingsMiscActions {
   final VoidCallback? onOpenURLRewrite;
-  // TODO: Add onClearWebViewCache once BgmSourceModule WebView cache exists.
+  final Future<void> Function()? onClearWebViewCache;
 
-  const SettingsMiscActions({this.onOpenURLRewrite});
+  const SettingsMiscActions({this.onOpenURLRewrite, this.onClearWebViewCache});
 }
 
 /// Settings tab entry page.
@@ -58,6 +58,7 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _isLoggingEnabled = true;
   int _retentionHours = LogRetentionPolicy.defaultAgeHours;
   int _loggingToggleGeneration = 0;
+  bool _isClearingWebViewCache = false;
 
   @override
   void initState() {
@@ -147,6 +148,77 @@ class _SettingsPageState extends State<SettingsPage> {
     onOpen();
   }
 
+  Future<void> _confirmClearWebViewCache() async {
+    if (_isClearingWebViewCache ||
+        widget.miscActions?.onClearWebViewCache == null ||
+        !mounted) {
+      return;
+    }
+    await showGlassConfirmationDialog<void>(
+      context: context,
+      title: '清理 WebView 缓存',
+      message: '确定要清理全局 WebView 缓存吗？将清除网页 Cookie、登录状态及本地存储，不影响应用内其他数据。',
+      cancelLabel: '取消',
+      actions: <GlassConfirmationDialogAction>[
+        GlassConfirmationDialogAction(
+          label: '清理',
+          isDestructive: true,
+          onPressed: () => unawaited(_performClearWebViewCache()),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _performClearWebViewCache() async {
+    final onClear = widget.miscActions?.onClearWebViewCache;
+    if (_isClearingWebViewCache || onClear == null || !mounted) {
+      return;
+    }
+    setState(() => _isClearingWebViewCache = true);
+    Object? failure;
+    try {
+      await onClear();
+    } catch (error) {
+      failure = error;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() => _isClearingWebViewCache = false);
+    if (failure != null) {
+      _logger.e(
+        'Failed to clear global WebView cache from Settings',
+        error: failure,
+      );
+      await GlassDialog.show<void>(
+        context: context,
+        title: '清理失败',
+        message: failure.toString(),
+        actions: <GlassDialogAction>[
+          GlassDialogAction(
+            label: '好',
+            isPrimary: true,
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      );
+    } else {
+      _logger.i('Cleared global WebView cache from Settings');
+      await GlassDialog.show<void>(
+        context: context,
+        title: '已清理',
+        message: '全局 WebView 缓存已清理。',
+        actions: <GlassDialogAction>[
+          GlassDialogAction(
+            label: '好',
+            isPrimary: true,
+            onPressed: () => Navigator.of(context).pop(),
+          ),
+        ],
+      );
+    }
+  }
+
   void _handleLoggingSwitchChanged(bool next) {
     final generation = ++_loggingToggleGeneration;
     setState(() => _isLoggingEnabled = next);
@@ -224,6 +296,9 @@ class _SettingsPageState extends State<SettingsPage> {
     final bottomInset =
         widget.bottomInset ?? (mediaPadding.bottom + _defaultBottomBarInset);
     final showURLRewrite = widget.miscActions?.onOpenURLRewrite != null;
+    final showClearWebViewCache =
+        widget.miscActions?.onClearWebViewCache != null;
+    final showMiscSection = showURLRewrite || showClearWebViewCache;
 
     return Material(
       type: MaterialType.transparency,
@@ -236,27 +311,60 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           slivers: <Widget>[
             SliverToBoxAdapter(child: SizedBox(height: topInset)),
-            // TODO: Add 关于应用, 导入导出, 自动检查更新, 清理 WebView 缓存, and 开源 groups.
-            if (showURLRewrite) ...<Widget>[
+            // TODO: Add 关于应用, 导入导出, 自动检查更新, and 开源 groups.
+            if (showMiscSection) ...<Widget>[
               SliverToBoxAdapter(
                 child: GlassGroupedSection(
                   surfaceStyle: GlassSurfaceStyle.solid,
                   header: const Text('杂项'),
                   children: <Widget>[
-                    GlassListTile(
-                      leading: Icon(
-                        CupertinoIcons.arrow_right_arrow_left,
-                        color: systemBlue,
+                    if (showURLRewrite)
+                      GlassListTile(
+                        leading: Icon(
+                          CupertinoIcons.arrow_right_arrow_left,
+                          color: systemBlue,
+                        ),
+                        title: const Text('URL 重写'),
+                        titleStyle: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w400,
+                          color: labelColor,
+                        ),
+                        trailing: GlassListTile.chevron,
+                        onTap: _openURLRewrite,
                       ),
-                      title: const Text('URL 重写'),
-                      titleStyle: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w400,
-                        color: labelColor,
+                    if (showClearWebViewCache)
+                      GlassListTile(
+                        leading: Icon(
+                          CupertinoIcons.trash,
+                          color: _isClearingWebViewCache
+                              ? tertiaryLabel
+                              : systemBlue,
+                        ),
+                        title: const Text('清理 WebView 缓存'),
+                        titleStyle: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w400,
+                          color: _isClearingWebViewCache
+                              ? secondaryLabel
+                              : labelColor,
+                        ),
+                        subtitle: _isClearingWebViewCache
+                            ? Text(
+                                '正在清理…',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  color: secondaryLabel,
+                                ),
+                              )
+                            : null,
+                        trailing: _isClearingWebViewCache
+                            ? const CupertinoActivityIndicator()
+                            : null,
+                        onTap: _isClearingWebViewCache
+                            ? null
+                            : () => unawaited(_confirmClearWebViewCache()),
                       ),
-                      trailing: GlassListTile.chevron,
-                      onTap: _openURLRewrite,
-                    ),
                   ],
                 ),
               ),

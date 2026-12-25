@@ -66,6 +66,7 @@ ServerConfig/                    Remote app-update manifest example
 
 - Video player: `video_player` + `chewie`
 - HTTP + HTML parsing: `dio` + `html`
+- WebView: `flutter_inappwebview`
 - JS engine: `flutter_js` + `native_synchronization` (blocking cross-isolate bridge)
 - Crypto: `crypto` + `cryptography`
 - Charset decoding: `charset`

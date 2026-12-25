@@ -8,7 +8,10 @@ import 'package:archive/archive.dart';
 import 'package:bgm_downloader/modules/BgmSourceModule/BgmSourceModule.dart';
 import 'package:bgm_downloader/modules/BgmSourceParser/BgmSourceParser.dart';
 import 'package:crypto/crypto.dart' as crypto;
+import 'package:flutter/widgets.dart' show Widget;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:material_ui/material_ui.dart' show MaterialApp;
 
 Uint8List _buildSourceZip({
   required String packageName,
@@ -176,5 +179,131 @@ sha256: "$v2Hash"
         expect(outcome.record.versionCode, 2);
       },
     );
+  });
+
+  group('WebViewProgressController', () {
+    test('moves monotonically forward and hides cleanly', () {
+      final controller = WebViewProgressController();
+      addTearDown(controller.dispose);
+
+      controller.start();
+      expect(controller.isVisible, isTrue);
+      expect(controller.targetProgress, 0.0);
+
+      controller.update(0.6);
+      expect(controller.targetProgress, 0.6);
+
+      // Values below current target are ignored.
+      controller.update(0.3);
+      expect(controller.targetProgress, 0.6);
+
+      controller.hide();
+      expect(controller.isVisible, isFalse);
+    });
+  });
+
+  group('SourceNativePlayerController.sanitizeHeaders', () {
+    test('rejects invalid tokens, control chars, and duplicates; builds Cookie header', () {
+      final url = Uri.parse('https://cdn.example.com/video.m3u8');
+      final headers = SourceNativePlayerController.sanitizeHeaders(
+        <String, String>{
+          'User-Agent': 'BgmTest/1.0',
+          'user-agent': 'Duplicate/2.0',
+          'Bad Header': 'value',
+          'X-Ctrl': 'abc\r\ndef',
+          'Referer': 'https://example.com/',
+        },
+        url: url,
+        cookies: <SourceStoredCookie>[
+          SourceStoredCookie(
+            name: 'token',
+            value: 'xyz',
+            domain: 'example.com',
+            path: '/',
+          ),
+        ],
+      );
+
+      expect(headers['User-Agent'], 'BgmTest/1.0');
+      expect(headers['Referer'], 'https://example.com/');
+      expect(headers['Cookie'], 'token=xyz');
+      expect(headers.containsKey('user-agent'), isFalse);
+      expect(headers.containsKey('Bad Header'), isFalse);
+      expect(headers.containsKey('X-Ctrl'), isFalse);
+    });
+  });
+
+  group('SourceModuleTile & SourceManagementPage widgets', () {
+    testWidgets('renders SourceModuleTile metadata and capability badges', (
+      tester,
+    ) async {
+      final tempDir = await Directory.systemTemp.createTemp('bgm_tile_test_');
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final store = SourceModuleStore(rootDirectory: tempDir);
+      final record = InstalledSourceRecord(
+        packageName: 'com.example.tile',
+        name: '测试源',
+        versionName: '1.2.3',
+        versionCode: 2,
+        compatibleParserVersion: '^1.0.0',
+        description: '用于验证列表项渲染',
+        developer: '开发者A',
+        signatureMode: SourceSignatureMode.unsigned,
+        capabilities: const SourceCapabilitySummary(
+          supportsNativeSearch: true,
+          requiresCookieVerification: true,
+          hasEpisodesFeature: true,
+          supportsNativeEpisodes: true,
+          hasVideoFeature: false,
+          supportsNativeVideo: false,
+        ),
+        archiveFileName: 'com.example.tile.zip',
+        isEnabled: true,
+        sortOrder: 0,
+        installedAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
+
+      await tester.pumpWidget(
+        LiquidGlassWidgets.wrap(
+          child: MaterialApp(
+            home: GlassGroupedSection(
+              surfaceStyle: GlassSurfaceStyle.solid,
+              children: <Widget>[
+                SourceModuleTile(
+                  record: record,
+                  store: store,
+                  onToggleEnabled: (_) {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('测试源'), findsOneWidget);
+      expect(find.text('开发者A · v1.2.3'), findsOneWidget);
+      expect(find.text('原生搜索'), findsOneWidget);
+      expect(find.text('Cookie 验证'), findsOneWidget);
+      expect(find.text('原生选集'), findsOneWidget);
+      expect(find.text('网页观看'), findsOneWidget);
+    });
+
+    testWidgets('renders empty state on SourceManagementPage', (tester) async {
+      final tempDir = await Directory.systemTemp.createTemp('bgm_empty_src_');
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final store = SourceModuleStore(rootDirectory: tempDir);
+      await tester.pumpWidget(
+        LiquidGlassWidgets.wrap(
+          child: MaterialApp(home: SourceManagementPage(store: store)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('暂未安装搜索源'), findsOneWidget);
+      expect(find.text('添加搜索源'), findsOneWidget);
+    });
   });
 }

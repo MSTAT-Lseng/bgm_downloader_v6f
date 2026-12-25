@@ -5,7 +5,9 @@ as the control layer. This replaces the iOS project's FSPlayer (FFmpeg) kernel.
 
 ## Status
 
-Not implemented. The player files in `BgmSourceModule` are `TODO` placeholders.
+Implemented in `lib/modules/BgmSourceModule/src/SourceNativePlayerView.dart` and
+`lib/modules/BgmSourceModule/src/SourcePlaybackPage.dart` using `video_player`
+with `chewie` controls.
 
 ## Approved libraries
 

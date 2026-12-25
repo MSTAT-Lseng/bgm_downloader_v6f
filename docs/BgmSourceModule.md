@@ -2,7 +2,7 @@
 
 ## Status
 
-Backend implemented (`BgmSourceModule.dart`, `SourceModuleError.dart`, `SourceModuleModels.dart`, `SourceModuleStore.dart`, `SourceUpdateClient.dart`). All UI pages, tiles, `SourceIconLoader`, `SourceBrowserPage`, and `SourceWebViewDataStore` remain `TODO` placeholders.
+Implemented (backend store/update client, WebView progress bar, global WebView data store with disk-backed `sessionStorage` bridge, in-app WebView fallback page, source icon loader, source tile, source management page, source detail page, watch sheet, native `video_player` + `chewie` player, and playback page). Local `.zip` picking uses an Android `ACTION_OPEN_DOCUMENT` `MethodChannel` (`m20.bgm.downloader.v5/file_picker`).
 
 ## Responsibility
 
@@ -43,9 +43,9 @@ Manages installed `.zip` search source modules on device:
 - `BgmCore`
 - `BgmLogger`
 - `BgmSourceParser`
-- `video_player` + `chewie` for playback. The player receives the resolved headers, effective User-Agent, and per-source cookies.
-- `dio` for downloads, `yaml` for update manifests, `archive` for packages
-- Blocked: WebView package for the browser fallback, cookie verification, and the shared WebView data store
+- `video_player` + `chewie` for playback. The player receives the sanitized resolved headers, effective User-Agent, and per-source cookies.
+- `flutter_inappwebview` for the browser fallback, cookie verification, and the shared WebView data store.
+- `dio` for downloads, `yaml` for update manifests, `archive` for packages.
 
 ## Planned public API
 
