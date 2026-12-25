@@ -479,7 +479,7 @@ void main() {
       await tester.tap(find.text('好'));
       await tester.pumpAndSettle();
 
-      final addFields = find.byType(GlassTextField);
+      final addFields = find.byType(CupertinoTextField);
       await tester.enterText(addFields.at(0), '自定义规则');
       await tester.enterText(addFields.at(1), r'^https://example\.com/(.*)$');
       await tester.enterText(addFields.at(2), r'https://mirror.example/$1');
@@ -508,9 +508,14 @@ void main() {
         expect(editFields[index].decoration, isNotNull);
         expect(editFields[index].decoration!.color, isNull);
       }
+      expect(editFields[2].contextMenuBuilder, GlassEditMenu.adaptiveBuilder);
+      expect(
+        editFields[2].magnifierConfiguration,
+        GlassTextMagnifier.adaptiveConfiguration,
+      );
 
       await tester.enterText(
-        find.byType(GlassTextField),
+        find.byType(CupertinoTextField).at(2),
         'https://custom.mirror.example/',
       );
       await tester.tap(find.text('保存'));

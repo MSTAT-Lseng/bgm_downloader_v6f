@@ -471,6 +471,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('日志详情'), findsOneWidget);
     expect(find.text('基本信息'), findsOneWidget);
+    final detailText = tester.widget<SelectableText>(
+      find.byType(SelectableText),
+    );
+    expect(detailText.contextMenuBuilder, GlassEditMenu.adaptiveBuilder);
+    expect(
+      detailText.magnifierConfiguration,
+      GlassTextMagnifier.adaptiveConfiguration,
+    );
 
     await tester.tap(find.bySemanticsLabel('复制日志'));
     await tester.pumpAndSettle();

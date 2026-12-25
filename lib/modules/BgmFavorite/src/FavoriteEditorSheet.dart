@@ -268,6 +268,9 @@ class _FavoriteEditorSheetState extends State<FavoriteEditorSheet> {
             Align(
               alignment: Alignment.centerLeft,
               child: GlassButton.custom(
+                surfaceStyle: GlassSurfaceStyle.glass,
+                useOwnLayer: true,
+                quality: GlassQuality.premium,
                 style: GlassButtonStyle.filled,
                 height: 44.0,
                 shape: const LiquidRoundedSuperellipse(borderRadius: 22),
@@ -290,6 +293,9 @@ class _FavoriteEditorSheetState extends State<FavoriteEditorSheet> {
             Align(
               alignment: Alignment.centerRight,
               child: GlassButton.custom(
+                surfaceStyle: GlassSurfaceStyle.glass,
+                useOwnLayer: true,
+                quality: GlassQuality.premium,
                 style: GlassButtonStyle.prominent,
                 height: 44.0,
                 shape: const LiquidRoundedSuperellipse(borderRadius: 22),
@@ -507,6 +513,8 @@ class _FavoriteEditorSheetState extends State<FavoriteEditorSheet> {
             decoration: const BoxDecoration(),
             style: TextStyle(fontSize: 15, color: labelColor),
             placeholderStyle: TextStyle(fontSize: 15, color: placeholderColor),
+            contextMenuBuilder: GlassEditMenu.adaptiveBuilder,
+            magnifierConfiguration: GlassTextMagnifier.adaptiveConfiguration,
           ),
         ),
       ],

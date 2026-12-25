@@ -218,6 +218,9 @@ class _LogEntryDetailPageState extends State<LogEntryDetailPage> {
                     padding: const EdgeInsets.all(14),
                     child: SelectableText(
                       entry.message,
+                      contextMenuBuilder: GlassEditMenu.adaptiveBuilder,
+                      magnifierConfiguration:
+                          GlassTextMagnifier.adaptiveConfiguration,
                       style: TextStyle(
                         fontFamily: 'monospace',
                         fontSize: 13.5,

@@ -177,33 +177,27 @@ class _URLRewriteRuleEditorSheetState extends State<URLRewriteRuleEditorSheet> {
       );
     }
 
-    return ValueListenableBuilder<TextEditingValue>(
-      valueListenable: controller,
-      builder: (context, value, _) {
-        final showClear = value.text.isNotEmpty;
-        return GlassTextField(
-          controller: controller,
-          enabled: true,
-          color: const Color(0x00000000),
-          keyboardType: keyboardType,
-          autocorrect: false,
-          enableSuggestions: false,
-          textCapitalization: TextCapitalization.none,
-          inputFormatters: digitsOnly
-              ? <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly]
-              : null,
-          textStyle: TextStyle(fontSize: 16, color: textColor),
-          suffixIcon: showClear
-              ? Icon(
-                  CupertinoIcons.clear_circled_solid,
-                  size: 18,
-                  color: CupertinoColors.tertiaryLabel.resolveFrom(context),
-                )
-              : null,
-          suffixSemanticLabel: clearSemanticLabel,
-          onSuffixTap: showClear ? controller.clear : null,
-        );
-      },
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: CupertinoTextField(
+        controller: controller,
+        enabled: true,
+        keyboardType: keyboardType,
+        autocorrect: false,
+        enableSuggestions: false,
+        textCapitalization: TextCapitalization.none,
+        inputFormatters: digitsOnly
+            ? <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly]
+            : null,
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+        decoration: const BoxDecoration(),
+        style: TextStyle(fontSize: 16, height: 1.2, color: textColor),
+        clearButtonMode: OverlayVisibilityMode.editing,
+        clearButtonSemanticLabel: clearSemanticLabel ?? '清空',
+        contextMenuBuilder: GlassEditMenu.adaptiveBuilder,
+        magnifierConfiguration: GlassTextMagnifier.adaptiveConfiguration,
+        onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+      ),
     );
   }
 
