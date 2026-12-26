@@ -412,8 +412,11 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
       },
       child: GlassScaffold(
         backgroundColor: bgColor,
+        // Only the list below the fixed player scrolls.
+        topEdgeFade: false,
         appBar: GlassAppBar(
           toolbarHeight: _appBarToolbarHeight,
+          surfaceStyle: GlassAppBarSurfaceStyle.transparent,
           leading: GlassIconButton(
             icon: const Icon(CupertinoIcons.back),
             semanticLabel: '返回',
