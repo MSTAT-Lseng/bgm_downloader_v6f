@@ -2,7 +2,8 @@
 
 ## Status
 
-Skeleton only. Files contain `TODO` placeholders; no behavior is implemented.
+Data layer implemented. The Flutter UI files remain placeholders until the
+subject-detail screen is adapted.
 
 ## Responsibility
 
@@ -21,7 +22,7 @@ required.
 - `lib/modules/BgmComments/src/BgmComments.dart` — version marker.
 - `lib/modules/BgmComments/src/CommentModels.dart` — `BangumiComment`, `CommentPageInfo`, `CommentInterestType`.
 - `lib/modules/BgmComments/src/CommentsParser.dart` — pure HTML parser using the `html` package.
-- `lib/modules/BgmComments/src/CommentsClient.dart` — fetch client with retries and cross-page deduplication.
+- `lib/modules/BgmComments/src/CommentsClient.dart` — Dio fetch client with retries and cross-page deduplication.
 - `lib/modules/BgmComments/src/CommentsError.dart` — localized errors.
 - `lib/modules/BgmComments/src/CommentsSection.dart` — embeddable panel: one self-sizing vertical stack holding filter chips, comment cards and status/load-more footer as one integrated list; scrolls with the host page, with automatic load-more near the bottom and error retry.
 - `lib/modules/BgmComments/src/CommentCard.dart` — self-sizing card showing user, rating, status, time, text, likes and like-emoji images.
@@ -34,7 +35,7 @@ required.
 - `dio` for HTTP, `html` for parsing
 - Flutter widgets for the panel
 
-## Planned public API
+## Public API
 
 - `CommentInterestType` — `all`, `wishes`, `collections`, `doings`, `onHold`, `dropped`.
 - `BangumiComment` — one short comment with 14 fields.
@@ -54,7 +55,7 @@ required.
   pause automatic loading; retry preserves existing comments and requests the
   failed page again.
 
-## Implementation notes (planned)
+## Implementation notes
 
 - The page declares `ISO-8859-1` but returns UTF-8 bytes; the client decodes
   responses explicitly as UTF-8.
