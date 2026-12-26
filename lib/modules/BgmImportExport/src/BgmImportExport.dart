@@ -1,3 +1,10 @@
 // BgmImportExport
-// Import/export of the user's favorites and installed search source modules.
-// TODO: Port from bgm_downloader_v6i Modules/BgmImportExport/Sources/BgmImportExport/BgmImportExport.swift.
+// Version recorded in the import/export manifest.
+
+import '../../BgmLogger/BgmLogger.dart';
+
+abstract final class BgmImportExport {
+  static const String version = '1.0.0';
+
+  static final BgmLogger logger = BgmLogger.module('BgmImportExport');
+}

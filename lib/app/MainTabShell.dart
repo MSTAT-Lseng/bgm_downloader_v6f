@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 import '../modules/BgmCalendar/BgmCalendar.dart';
 import '../modules/BgmComments/BgmComments.dart';
 import '../modules/BgmFavorite/BgmFavorite.dart';
+import '../modules/BgmImportExport/BgmImportExport.dart';
 import '../modules/BgmLogger/BgmLogger.dart';
 import '../modules/BgmSearch/BgmSearch.dart';
 import '../modules/BgmSettings/BgmSettings.dart';
@@ -47,6 +48,18 @@ class _MainTabShellState extends State<MainTabShell> {
   final SourceManagementPageController _sourcesController =
       SourceManagementPageController();
   final ScrollController _settingsScrollController = ScrollController();
+  late final ImportExportCoordinator _importExportCoordinator =
+      ImportExportCoordinator(
+        service: ImportExportService(
+          favoriteStore: _favoriteStore,
+          sourceModuleStore: _sourceModuleStore,
+          urlRewriteStore: URLRewriteStore.shared,
+        ),
+        onImportFinished: (_) {
+          _favoritesController.reloadFavorites();
+          _sourcesController.reloadSources();
+        },
+      );
   late final List<Widget> _pages;
   int _selectedIndex = 0;
 
@@ -54,6 +67,16 @@ class _MainTabShellState extends State<MainTabShell> {
   void initState() {
     super.initState();
     _sourcesController.addListener(_handleSourcesControllerChanged);
+    final updateClient = AppUpdateClient();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // TODO: Defer this check until onboarding finishes once it is wired up.
+      final checker = AppUpdateAutoChecker(
+        client: updateClient,
+        onOpenExternalURL: _openExternalURL,
+      );
+      unawaited(checker.checkOnLaunch(context));
+    });
     _pages = <Widget>[
       CalendarPage(
         controller: _calendarController,
@@ -72,6 +95,12 @@ class _MainTabShellState extends State<MainTabShell> {
       ),
       SettingsPage(
         scrollController: _settingsScrollController,
+        updateClient: updateClient,
+        onOpenExternalURL: _openExternalURL,
+        importExportActions: SettingsImportExportActions(
+          onExport: () => _importExportCoordinator.exportArchive(context),
+          onImport: () => _importExportCoordinator.importArchive(context),
+        ),
         miscActions: SettingsMiscActions(
           onOpenURLRewrite: _openURLRewriteList,
           onClearWebViewCache: SourceWebViewDataStore.shared.clearAllData,
@@ -105,7 +134,7 @@ class _MainTabShellState extends State<MainTabShell> {
     );
   }
 
-  Future<void> _openExternalURL(Uri url) async {
+  Future<bool> _openExternalURL(Uri url) async {
     _logger.v('Opening external URL: $url');
     var opened = false;
     try {
@@ -123,6 +152,7 @@ class _MainTabShellState extends State<MainTabShell> {
     if (!opened) {
       _logger.e('Failed to open external URL: $url');
     }
+    return opened;
   }
 
   void _openSearchResults(String keyword) {

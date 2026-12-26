@@ -1,6 +1,6 @@
 // BgmSettings
 // Basic app information, update check, official website entry, and log settings.
-// TODO: Implement 关于应用, 导入导出, 自动检查更新, and 开源 groups.
+// TODO: Add the website link and open-source group.
 
 import 'dart:async';
 
@@ -10,6 +10,10 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 
 import '../../BgmLogger/BgmLogger.dart';
+import 'AppUpdateAlert.dart';
+import 'AppUpdateClient.dart';
+import 'AppUpdateManifest.dart';
+import 'AppUpdatePreferences.dart';
 
 /// Host-provided entry points for miscellaneous tools in Settings.
 ///
@@ -22,9 +26,24 @@ class SettingsMiscActions {
   const SettingsMiscActions({this.onOpenURLRewrite, this.onClearWebViewCache});
 }
 
+/// Host-provided entry points for the import/export feature.
+///
+/// `BgmSettings` deliberately does not depend on `BgmImportExport`; the app
+/// layer wires the callbacks to the feature coordinator.
+class SettingsImportExportActions {
+  final Future<void> Function()? onExport;
+  final Future<void> Function()? onImport;
+
+  const SettingsImportExportActions({this.onExport, this.onImport});
+}
+
 /// Settings tab entry page.
 class SettingsPage extends StatefulWidget {
   final LogFileStore? logStore;
+  final AppUpdateClient? updateClient;
+  final AppUpdatePreferences updatePreferences;
+  final Future<bool> Function(Uri)? onOpenExternalURL;
+  final SettingsImportExportActions? importExportActions;
   final SettingsMiscActions? miscActions;
   final ScrollController? scrollController;
   final double? topInset;
@@ -33,6 +52,10 @@ class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
     this.logStore,
+    this.updateClient,
+    this.updatePreferences = AppUpdatePreferences.shared,
+    this.onOpenExternalURL,
+    this.importExportActions,
     this.miscActions,
     this.scrollController,
     this.topInset,
@@ -55,6 +78,10 @@ class _SettingsPageState extends State<SettingsPage> {
   StreamSubscription<void>? _clearSubscription;
   StreamSubscription<void>? _pruneSubscription;
 
+  InstalledAppVersion? _installedVersion;
+  bool _isCheckingUpdate = false;
+  bool? _autoCheckEnabled;
+  bool _isSavingAutoCheck = false;
   bool _isLoggingEnabled = true;
   int _retentionHours = LogRetentionPolicy.defaultAgeHours;
   int _loggingToggleGeneration = 0;
@@ -66,6 +93,8 @@ class _SettingsPageState extends State<SettingsPage> {
     _attachScrollController(widget.scrollController);
     _attachLogStore(widget.logStore ?? LogFileStore.shared);
     _syncLogState();
+    unawaited(_loadInstalledVersion());
+    unawaited(_loadAutoCheckPreference());
   }
 
   @override
@@ -80,6 +109,11 @@ class _SettingsPageState extends State<SettingsPage> {
       _detachLogStore();
       _attachLogStore(nextStore);
       _syncLogState();
+    }
+    if (oldWidget.updatePreferences != widget.updatePreferences) {
+      _autoCheckEnabled = null;
+      _isSavingAutoCheck = false;
+      unawaited(_loadAutoCheckPreference());
     }
   }
 
@@ -139,6 +173,104 @@ class _SettingsPageState extends State<SettingsPage> {
     });
   }
 
+  Future<void> _loadInstalledVersion() async {
+    final installed = await InstalledAppVersion.read();
+    if (mounted) setState(() => _installedVersion = installed);
+  }
+
+  Future<void> _checkForUpdate() async {
+    final installed = _installedVersion;
+    if (_isCheckingUpdate || installed == null) return;
+    final version = installed.version;
+    if (version == null) {
+      await AppUpdateAlert.simple(
+        context,
+        title: '无法检查更新',
+        message: '无法识别当前应用版本。',
+      );
+      return;
+    }
+
+    setState(() => _isCheckingUpdate = true);
+    final AppUpdateCheckResult result;
+    try {
+      result = await (widget.updateClient ?? AppUpdateClient()).checkForUpdate(
+        currentVersion: version,
+        currentBuild: installed.build,
+      );
+    } catch (error) {
+      _logger.e('App update check failed', error: error);
+      if (mounted) {
+        unawaited(
+          AppUpdateAlert.simple(
+            context,
+            title: '检查更新失败',
+            message: error is AppUpdateError
+                ? error.message
+                : '无法连接更新服务器，请稍后重试。',
+          ),
+        );
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _isCheckingUpdate = false);
+    }
+    if (!mounted) return;
+    if (result.updateAvailable) {
+      await AppUpdateAlert.updateAvailable(
+        context,
+        result.manifest,
+        onOpenExternalURL: widget.onOpenExternalURL,
+      );
+    } else {
+      await AppUpdateAlert.simple(
+        context,
+        title: '已是最新版本',
+        message:
+            '当前版本 ${installed.description}，服务器最新版本 ${result.manifest.version}。',
+      );
+    }
+  }
+
+  Future<void> _loadAutoCheckPreference() async {
+    final preferences = widget.updatePreferences;
+    var enabled = true;
+    try {
+      enabled = await preferences.isAutoCheckEnabled;
+    } catch (error) {
+      _logger.w('Cannot read auto-check preference', error: error);
+    }
+    if (mounted && preferences == widget.updatePreferences) {
+      setState(() => _autoCheckEnabled = enabled);
+    }
+  }
+
+  Future<void> _setAutoCheckEnabled(bool enabled) async {
+    if (_isSavingAutoCheck || _autoCheckEnabled == enabled) return;
+    final preferences = widget.updatePreferences;
+    final previous = _autoCheckEnabled;
+    setState(() {
+      _autoCheckEnabled = enabled;
+      _isSavingAutoCheck = true;
+    });
+    try {
+      await preferences.setAutoCheckEnabled(enabled);
+    } catch (error) {
+      _logger.w('Cannot save auto-check preference', error: error);
+      if (!mounted || preferences != widget.updatePreferences) return;
+      setState(() => _autoCheckEnabled = previous);
+      await AppUpdateAlert.simple(
+        context,
+        title: '操作失败',
+        message: '无法保存自动检查更新设置，请稍后重试。',
+      );
+    } finally {
+      if (mounted && preferences == widget.updatePreferences) {
+        setState(() => _isSavingAutoCheck = false);
+      }
+    }
+  }
+
   void _openURLRewrite() {
     final onOpen = widget.miscActions?.onOpenURLRewrite;
     if (onOpen == null) {
@@ -146,6 +278,20 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     _logger.i('Opening URL rewrite manager from Settings');
     onOpen();
+  }
+
+  void _exportData() {
+    final onExport = widget.importExportActions?.onExport;
+    if (onExport == null) return;
+    _logger.i('Starting data export from Settings');
+    unawaited(onExport());
+  }
+
+  void _importData() {
+    final onImport = widget.importExportActions?.onImport;
+    if (onImport == null) return;
+    _logger.i('Starting data import from Settings');
+    unawaited(onImport());
   }
 
   Future<void> _confirmClearWebViewCache() async {
@@ -298,7 +444,16 @@ class _SettingsPageState extends State<SettingsPage> {
     final showURLRewrite = widget.miscActions?.onOpenURLRewrite != null;
     final showClearWebViewCache =
         widget.miscActions?.onClearWebViewCache != null;
-    final showMiscSection = showURLRewrite || showClearWebViewCache;
+    final showImportExport =
+        widget.importExportActions?.onExport != null &&
+        widget.importExportActions?.onImport != null;
+    final canCheck = _installedVersion != null && !_isCheckingUpdate;
+    final rowTitle = TextStyle(
+      fontSize: 16,
+      fontWeight: FontWeight.w400,
+      color: labelColor,
+    );
+    final rowDetail = TextStyle(fontSize: 13.5, color: secondaryLabel);
 
     return Material(
       type: MaterialType.transparency,
@@ -311,65 +466,145 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           slivers: <Widget>[
             SliverToBoxAdapter(child: SizedBox(height: topInset)),
-            // TODO: Add 关于应用, 导入导出, 自动检查更新, and 开源 groups.
-            if (showMiscSection) ...<Widget>[
+            SliverToBoxAdapter(
+              child: GlassGroupedSection(
+                surfaceStyle: GlassSurfaceStyle.solid,
+                header: const Text('关于应用'),
+                children: <Widget>[
+                  GlassListTile(
+                    leading: Icon(
+                      CupertinoIcons.info_circle,
+                      color: systemBlue,
+                    ),
+                    title: const Text('应用版本'),
+                    titleStyle: rowTitle,
+                    subtitle: Text(
+                      _installedVersion?.description ?? '…',
+                      style: rowDetail,
+                    ),
+                  ),
+                  GlassListTile(
+                    leading: Icon(
+                      CupertinoIcons.arrow_2_circlepath,
+                      color: canCheck ? systemBlue : tertiaryLabel,
+                    ),
+                    title: const Text('检查更新'),
+                    titleStyle: canCheck
+                        ? rowTitle
+                        : rowTitle.copyWith(color: secondaryLabel),
+                    subtitle: _isCheckingUpdate
+                        ? Text('正在检查…', style: rowDetail)
+                        : null,
+                    trailing: _isCheckingUpdate
+                        ? const CupertinoActivityIndicator()
+                        : null,
+                    onTap: canCheck ? () => unawaited(_checkForUpdate()) : null,
+                  ),
+                ],
+              ),
+            ),
+            if (showImportExport) ...<Widget>[
+              const SliverToBoxAdapter(child: SizedBox(height: 12)),
               SliverToBoxAdapter(
                 child: GlassGroupedSection(
                   surfaceStyle: GlassSurfaceStyle.solid,
-                  header: const Text('杂项'),
+                  header: const Text('导入导出'),
                   children: <Widget>[
-                    if (showURLRewrite)
-                      GlassListTile(
-                        leading: Icon(
-                          CupertinoIcons.arrow_right_arrow_left,
-                          color: systemBlue,
-                        ),
-                        title: const Text('URL 重写'),
-                        titleStyle: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w400,
-                          color: labelColor,
-                        ),
-                        trailing: GlassListTile.chevron,
-                        onTap: _openURLRewrite,
+                    GlassListTile(
+                      leading: Icon(
+                        CupertinoIcons.arrow_up_circle,
+                        color: systemBlue,
                       ),
-                    if (showClearWebViewCache)
-                      GlassListTile(
-                        leading: Icon(
-                          CupertinoIcons.trash,
-                          color: _isClearingWebViewCache
-                              ? tertiaryLabel
-                              : systemBlue,
-                        ),
-                        title: const Text('清理 WebView 缓存'),
-                        titleStyle: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w400,
-                          color: _isClearingWebViewCache
-                              ? secondaryLabel
-                              : labelColor,
-                        ),
-                        subtitle: _isClearingWebViewCache
-                            ? Text(
-                                '正在清理…',
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  color: secondaryLabel,
-                                ),
-                              )
-                            : null,
-                        trailing: _isClearingWebViewCache
-                            ? const CupertinoActivityIndicator()
-                            : null,
-                        onTap: _isClearingWebViewCache
-                            ? null
-                            : () => unawaited(_confirmClearWebViewCache()),
+                      title: const Text('导出数据'),
+                      titleStyle: rowTitle,
+                      subtitle: Text('个人配置和搜索源模块', style: rowDetail),
+                      onTap: _exportData,
+                    ),
+                    GlassListTile(
+                      leading: Icon(
+                        CupertinoIcons.arrow_down_circle,
+                        color: systemBlue,
                       ),
+                      title: const Text('导入数据'),
+                      titleStyle: rowTitle,
+                      subtitle: Text('恢复导出的压缩包', style: rowDetail),
+                      onTap: _importData,
+                    ),
                   ],
                 ),
               ),
-              const SliverToBoxAdapter(child: SizedBox(height: 12)),
             ],
+            const SliverToBoxAdapter(child: SizedBox(height: 12)),
+            SliverToBoxAdapter(
+              child: GlassGroupedSection(
+                surfaceStyle: GlassSurfaceStyle.solid,
+                header: const Text('杂项'),
+                children: <Widget>[
+                  if (showURLRewrite)
+                    GlassListTile(
+                      leading: Icon(
+                        CupertinoIcons.arrow_right_arrow_left,
+                        color: systemBlue,
+                      ),
+                      title: const Text('URL 重写'),
+                      titleStyle: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w400,
+                        color: labelColor,
+                      ),
+                      trailing: GlassListTile.chevron,
+                      onTap: _openURLRewrite,
+                    ),
+                  GlassListTile(
+                    leading: Icon(
+                      CupertinoIcons.arrow_down_circle,
+                      color: systemBlue,
+                    ),
+                    title: const Text('自动检查更新'),
+                    titleStyle: rowTitle,
+                    trailing: GlassSwitch(
+                      value: _autoCheckEnabled ?? true,
+                      onChanged: _autoCheckEnabled == null || _isSavingAutoCheck
+                          ? null
+                          : _setAutoCheckEnabled,
+                    ),
+                  ),
+                  if (showClearWebViewCache)
+                    GlassListTile(
+                      leading: Icon(
+                        CupertinoIcons.trash,
+                        color: _isClearingWebViewCache
+                            ? tertiaryLabel
+                            : systemBlue,
+                      ),
+                      title: const Text('清理 WebView 缓存'),
+                      titleStyle: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w400,
+                        color: _isClearingWebViewCache
+                            ? secondaryLabel
+                            : labelColor,
+                      ),
+                      subtitle: _isClearingWebViewCache
+                          ? Text(
+                              '正在清理…',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                color: secondaryLabel,
+                              ),
+                            )
+                          : null,
+                      trailing: _isClearingWebViewCache
+                          ? const CupertinoActivityIndicator()
+                          : null,
+                      onTap: _isClearingWebViewCache
+                          ? null
+                          : () => unawaited(_confirmClearWebViewCache()),
+                    ),
+                ],
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 12)),
             SliverToBoxAdapter(
               child: GlassGroupedSection(
                 surfaceStyle: GlassSurfaceStyle.solid,

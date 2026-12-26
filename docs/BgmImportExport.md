@@ -2,86 +2,83 @@
 
 ## Status
 
-Skeleton only. Files contain `TODO` placeholders; no behavior is implemented.
+The file-based backend and the Android Settings integration are implemented.
+The app injects its existing favorite, source and URL rewrite stores into the
+coordinator. Settings actions remain host-provided so this module does not own
+the Settings UI.
 
-## Responsibility
+## Public API
 
-Exports the user's favorites, installed search source modules, and URL rewrite rules
-into a single `.zip` archive, and imports such an archive (or any of its unpacked parts)
-back into the local stores.
+Import `lib/modules/BgmImportExport/BgmImportExport.dart`. Operations on one
+`ImportExportService` instance run sequentially.
 
-## Archive layout
+```dart
+final service = ImportExportService(
+  favoriteStore: favorites,
+  sourceModuleStore: sources,
+  urlRewriteStore: URLRewriteStore.shared,
+);
+
+final File backup = await service.exportArchive(to: directory);
+final ImportExportResult result = await service.importPayload(from: backup);
+```
+
+The app-facing coordinator is also exported from the module barrel. It opens
+the Android document picker and share sheet, displays progress and result
+dialogs, and invokes `onImportFinished` after a successful import run.
+
+All stores and the `now` clock are optional. `exportArchive` defaults to the
+app's temporary directory and returns the completed file. `importPayload`
+identifies the format by content and returns `payloadKind`, `favorites`,
+`sources`, `urlRewrite`, `hasFailures`, `didChangeContent` and a Chinese
+`summaryMessage`. Keeping or skipping every record leaves `didChangeContent`
+false.
+
+## iOS archive format
+
+Version 1 uses the same snake_case JSON fields and whole-second UTC timestamps
+as `bgm_downloader_v6i`. An empty favorites or rules section is omitted from
+both the manifest and the ZIP. The manifest always contains `sources`.
 
 ```
-import-export.json          manifest (format version, favorites path, source descriptors, URL rewrite path)
-favorites/favorites.json    JSON array of FavoriteEntry, same schema as the local store
-sources/<package>.zip       byte-identical copies of the installed source packages
-url-rewrite/rules.json      JSON array of URLRewriteRule, same schema as the local store
+import-export.json          format_version, module_version, exported_at, favorites_file, sources, url_rewrite_file
+favorites/favorites.json    JSON array of FavoriteEntry
+sources/<package>.zip       original installed source package bytes
+url-rewrite/rules.json      JSON array of URLRewriteRule
 ```
 
-The archive can be unpacked with any standard tool; `favorites/favorites.json`, every
-`sources/*.zip`, and `url-rewrite/rules.json` are accepted as standalone import payloads.
+Each payload also works as a standalone file. A full archive may be wrapped
+in one top-level folder. Source storage and cookies are excluded. A failed
+export, including an unreadable installed source, never publishes a partial ZIP.
 
-## Import rules (planned)
+## Import behavior
 
-- **Favorites**: a subject that is not favorited locally is inserted. An existing local
-  entry is replaced only when the imported entry has a strictly newer `updatedAt`;
-  otherwise the local entry is kept. All fields are exported (`status`, `rating`,
-  `comment`, `createdAt`, `updatedAt`). The batch is validated before anything is written,
-  so an invalid entry aborts the import and leaves the collection untouched.
-- **Search sources**: an unknown package is validated and installed. An installed package
-  with the same `versionCode` or a newer one is skipped as up to date. A newer candidate
-  goes through `SourceModuleStore.installOrUpdate`, which verifies publisher pinning
-  (`SourceSignatureVerifier.verifyUpdate`); a failure is reported per source and never
-  aborts the rest of the import.
-- The exported enable state and relative priority order are restored for the sources that
-  were actually imported. Per-source persistent data and cookies are not exported.
-- **URL rewrite rules**: unknown names are inserted at the top in archive order as user
-  rules. Existing built-in rules are skipped. Existing user rules are updated in place
-  only when `imported.version > local.version`. Invalid entries are skipped and counted.
+- `FavoriteStore.importFavorites` validates the entire batch before writing.
+  A new subject is inserted. A strictly newer `updated_at` replaces the local
+  record with all exported fields. Ties keep local data.
+- `SourceModuleStore.installOrUpdate` validates packages and checks publisher
+  identity on upgrades. Equal or older versions are skipped. Only successfully
+  installed or upgraded packages regain their exported enabled state and
+  relative order. Other packages keep their slots.
+- `URLRewriteStore.importRules` inserts unknown names as user rules at the top
+  in archive order, skips built-ins, and updates user rules in place only for
+  higher versions. Invalid patterns, names, versions and duplicates are counted.
+- An invalid or unsupported manifest produces a failed result before any
+  store changes. After a valid manifest, failures are reported separately for
+  favorites, each source and URL rewrite rules. Standalone file read errors,
+  unrecognized payloads and unsafe or damaged archives throw `ImportExportError`.
 
-## Structure
+## ZIP handling and validation
 
-- `lib/modules/BgmImportExport/BgmImportExport.dart` — module barrel file.
-- `lib/modules/BgmImportExport/src/BgmImportExport.dart` — module version constant and logger.
-- `lib/modules/BgmImportExport/src/ImportExportModels.dart` — archive layout constants, manifest models, `ImportExportResult` and its Chinese summary.
-- `lib/modules/BgmImportExport/src/ImportExportError.dart` — localized error enum.
-- `lib/modules/BgmImportExport/src/ImportExportZip.dart` — ZIP reading/writing built on the `archive` package with entry-count, per-entry, and total size limits plus path-traversal rejection.
-- `lib/modules/BgmImportExport/src/ImportExportService.dart` — service driving export and import against `FavoriteStore`, `SourceModuleStore`, and `URLRewriteStore`.
-- `lib/modules/BgmImportExport/src/ImportExportCoordinator.dart` — UI coordinator: export via the platform share sheet, import via a file picker, a blocking progress overlay, and a result dialog.
-- `test/modules/BgmImportExport/` — placeholder tests.
+`ImportExportZip.dart` uses `archive` to inspect the central directory before
+decompression. Limits are 2,048 entries, 64 MiB per file and 256 MiB total
+uncompressed data. The single-file limit also applies to standalone inputs.
+The reader rejects unsafe paths and duplicate normalized names, ignores macOS
+metadata and verifies entry sizes and CRCs before merging a full archive.
+Archive reads run on a worker isolate. Exports write one package at a time
+to a temporary file alongside the destination and rename it on success.
 
-## Dependencies
-
-- `BgmCore`, `BgmLogger`
-- `BgmFavorite`
-- `BgmSourceModule`
-- `BgmURLRewrite`
-- `archive` (ZIP), `dart:convert` (JSON)
-- Blocked: a platform file picker / share plugin is not yet approved
-
-## Planned public API
-
-- `ImportExportService`:
-  - `ImportExportService(favoriteStore, sourceModuleStore, urlRewriteStore, now)`
-  - `exportArchive(to)` → archive file path
-  - `importPayload(from)` → `ImportExportResult`
-- `ImportExportCoordinator` — `exportArchive(from)`, `importArchive(from)`,
-  plus `onImportFinished` so the app layer can refresh the favorites and source tabs.
-- `ImportExportResult` — `payloadKind`, `favorites`, `sources`, `hasFailures`,
-  `didChangeContent`, `summaryMessage`.
-- `ImportExportError` — `fileReadFailed`, `unsupportedPayload`, `unreadableArchive`,
-  `malformedManifest`, `unsupportedFormatVersion`, `exportFailed`.
-
-## Integration (planned)
-
-- `BgmSettings` exposes `SettingsPage.importExportActions` (`onExport` / `onImport`)
-  so the settings module keeps its existing dependency set; the group is hidden when the
-  app layer supplies no actions.
-- The app shell builds the coordinator over the shared `FavoriteStore` and
-  `SourceModuleStore` and reloads both tabs after an import.
-
-## Validation Policy
-
-Only syntax/file-format checks are performed by default. Building and running tests
-require explicit user approval.
+`test/modules/BgmImportExport/BgmImportExport_test.dart` exercises the v1
+schema, round trips between temporary stores, standalone files, source
+upgrades and ordering, partial failures, archive limits and failed exports.
+Running tests requires explicit user approval.

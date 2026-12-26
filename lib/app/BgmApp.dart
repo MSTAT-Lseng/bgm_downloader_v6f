@@ -1,6 +1,5 @@
 // App
 // Application root: theme, localization, and the root navigator.
-// TODO: Add the launch-time update check.
 
 // The SDK Cupertino delegate is deprecated in favour of the `cupertino_ui`
 // one, but it is the only one that provides the SDK CupertinoLocalizations

@@ -11,8 +11,7 @@ Every feature lives under `lib/modules/<Module>/` as an independent module with
 its own barrel file, `src/` sources and `test/` directory. `lib/app/` composes
 modules into the root shell; `lib/main.dart` is the entry point.
 
-**Current state:** module skeletons only. Every module file contains `TODO`
-placeholders; no user interface and no behavior are implemented yet.
+See each module's documentation for its implementation and integration status.
 
 ## Dependency direction
 
@@ -39,23 +38,21 @@ lib/app  ->  feature modules  ->  BgmCore / BgmLogger
 | BgmSourceParser | Search source ZIP/YAML/JS parser engine | [BgmSourceParser.md](BgmSourceParser.md) |
 | BgmSourceModule | Search source management | [BgmSourceModule.md](BgmSourceModule.md) |
 | BgmSettings | App settings | [BgmSettings.md](BgmSettings.md) |
-| BgmImportExport | Favorites + search source import/export | [BgmImportExport.md](BgmImportExport.md) |
+| BgmImportExport | File-based import and export of favorites, search sources and URL rewrite rules | [BgmImportExport.md](BgmImportExport.md) |
 | BgmURLRewrite | URL rewrite rule store, engine, and management UI | [BgmURLRewrite.md](BgmURLRewrite.md) |
 | BgmOnboarding | First-launch onboarding sheet and preset module catalog | [BgmOnboarding.md](BgmOnboarding.md) |
 
-## App composition (planned)
+## App composition
 
-The root shell (`lib/app/`) is expected to expose four tabs: calendar, favorites,
+The root shell (`lib/app/`) exposes four tabs for calendar, favorites,
 sources, and settings, backed by the entry widgets of `BgmCalendar`,
 `BgmFavorite`, `BgmSourceModule`, and `BgmSettings`. Tapping a subject pushes the
 `BgmSubjectDetail` page, with the `BgmComments` panel injected by the app layer,
-and the detail screen's favorite action presents the `BgmFavorite` editor. On
-first launch (until `OnboardingPreferences.hasCompletedOnboarding` is `true`),
-the shell presents the `BgmOnboarding` flow and defers the launch-time update
-check until it completes.
+and the detail screen's favorite action presents the `BgmFavorite` editor.
 
-None of this is implemented yet; the app layer currently holds `TODO`
-placeholders.
+`MainTabShell` schedules the optional [app update check](BgmSettings.md) once
+after the first frame. When `BgmOnboarding` is integrated, defer that check
+until the first-launch flow finishes.
 
 ## Third-party library mapping
 

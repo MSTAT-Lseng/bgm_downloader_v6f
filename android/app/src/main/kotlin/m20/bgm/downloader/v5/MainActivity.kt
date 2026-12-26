@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Proxy
 import android.net.Uri
@@ -18,6 +19,7 @@ import java.io.FileOutputStream
 
 class MainActivity : FlutterActivity() {
     companion object {
+        private const val APP_INFO_CHANNEL = "m20.bgm.downloader.v5/app_info"
         private const val SYSTEM_PROXY_CHANNEL = "m20.bgm.downloader.v5/system_proxy"
         private const val EXTERNAL_URL_CHANNEL = "m20.bgm.downloader.v5/external_url"
         private const val SHARE_CHANNEL = "m20.bgm.downloader.v5/share"
@@ -26,6 +28,7 @@ class MainActivity : FlutterActivity() {
         private const val MAX_PICKED_ZIP_BYTES = 64L * 1024L * 1024L
     }
 
+    private var appInfoChannel: MethodChannel? = null
     private var proxyChannel: MethodChannel? = null
     private var externalUrlChannel: MethodChannel? = null
     private var shareChannel: MethodChannel? = null
@@ -36,6 +39,15 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+
+        appInfoChannel = MethodChannel(messenger, APP_INFO_CHANNEL).apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getInstalledAppVersion" -> result.success(readInstalledAppVersion())
+                    else -> result.notImplemented()
+                }
+            }
+        }
 
         val channel = MethodChannel(messenger, SYSTEM_PROXY_CHANNEL)
         proxyChannel = channel
@@ -87,6 +99,21 @@ class MainActivity : FlutterActivity() {
         }
 
         registerProxyChangeReceiver()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readInstalledAppVersion(): Map<String, Any?>? {
+        val info = try {
+            packageManager.getPackageInfo(packageName, 0)
+        } catch (_: PackageManager.NameNotFoundException) {
+            return null
+        }
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            info.versionCode.toLong()
+        }
+        return mapOf("versionName" to info.versionName, "versionCode" to code)
     }
 
     private fun launchZipPicker(result: MethodChannel.Result) {
@@ -173,6 +200,8 @@ class MainActivity : FlutterActivity() {
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         unregisterProxyChangeReceiver()
+        appInfoChannel?.setMethodCallHandler(null)
+        appInfoChannel = null
         proxyChannel?.setMethodCallHandler(null)
         proxyChannel = null
         externalUrlChannel?.setMethodCallHandler(null)
@@ -187,6 +216,8 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         unregisterProxyChangeReceiver()
+        appInfoChannel?.setMethodCallHandler(null)
+        appInfoChannel = null
         proxyChannel?.setMethodCallHandler(null)
         proxyChannel = null
         externalUrlChannel?.setMethodCallHandler(null)

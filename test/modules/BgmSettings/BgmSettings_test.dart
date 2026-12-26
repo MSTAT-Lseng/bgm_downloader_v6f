@@ -1,10 +1,12 @@
 // BgmSettings
-// Widget tests for SettingsPage misc (URL rewrite) and logs groups.
+// Widget tests for updates, miscellaneous settings, and logging.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bgm_downloader/modules/BgmLogger/BgmLogger.dart';
 import 'package:bgm_downloader/modules/BgmSettings/BgmSettings.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,34 +14,109 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   late Directory tempDir;
+  const appInfo = MethodChannel('m20.bgm.downloader.v5/app_info');
 
   setUp(() {
     tempDir = Directory.systemTemp.createTempSync('bgm_settings_test_');
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(appInfo, (call) async {
+          expect(call.method, 'getInstalledAppVersion');
+          return {'versionName': '6.0.1', 'versionCode': 6010};
+        });
   });
 
   tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(appInfo, null);
     if (tempDir.existsSync()) {
       tempDir.deleteSync(recursive: true);
     }
   });
 
-  testWidgets('omits misc group when no misc actions are supplied', (
+  testWidgets(
+    'shows the installed version and persists the auto-check switch',
+    (tester) async {
+      final store = LogFileStore(directory: tempDir);
+      addTearDown(store.dispose);
+
+      await tester.pumpWidget(_wrapTestApp(SettingsPage(logStore: store)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('关于应用'), findsOneWidget);
+      expect(find.text('6.0.1（6010）'), findsOneWidget);
+      expect(find.text('检查更新'), findsOneWidget);
+      expect(find.text('杂项'), findsOneWidget);
+      expect(find.text('URL 重写'), findsNothing);
+      expect(find.text('清理 WebView 缓存'), findsNothing);
+      final toggle = _switchFor('自动检查更新');
+      expect(tester.widget<GlassSwitch>(toggle).value, isTrue);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(await AppUpdatePreferences.shared.isAutoCheckEnabled, isFalse);
+      expect(find.text('日志'), findsOneWidget);
+      expect(find.text('启用日志'), findsOneWidget);
+      expect(find.text('查看日志'), findsOneWidget);
+      expect(find.text('日志保留'), findsOneWidget);
+    },
+  );
+
+  testWidgets('manual check disables repeat taps and opens the confirmed URL', (
     tester,
   ) async {
     final store = LogFileStore(directory: tempDir);
     addTearDown(store.dispose);
-
-    await tester.pumpWidget(_wrapTestApp(SettingsPage(logStore: store)));
+    final client = _PendingUpdateClient();
+    Uri? opened;
+    await tester.pumpWidget(
+      _wrapTestApp(
+        SettingsPage(
+          logStore: store,
+          updateClient: client,
+          onOpenExternalURL: (url) async {
+            opened = url;
+            return true;
+          },
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
-
-    expect(find.text('杂项'), findsNothing);
-    expect(find.text('URL 重写'), findsNothing);
-    expect(find.text('日志'), findsOneWidget);
-    expect(find.text('启用日志'), findsOneWidget);
-    expect(find.text('查看日志'), findsOneWidget);
-    expect(find.text('日志保留'), findsOneWidget);
+    await tester.tap(find.text('检查更新'));
+    await tester.pump();
+    expect(find.text('正在检查…'), findsOneWidget);
+    await tester.tap(find.text('检查更新'));
+    expect(client.requests, 1);
+    client.complete(6011);
+    await tester.pumpAndSettle();
+    expect(find.text('发现新版本 6.0.1'), findsOneWidget);
+    expect(find.text('修复问题\n\n新版本构建号：6011'), findsOneWidget);
+    expect(opened, isNull);
+    await tester.tap(find.text('立即更新'));
+    await tester.pumpAndSettle();
+    expect(opened, Uri.parse('https://example.org/update.apk'));
   });
+
+  testWidgets(
+    'launch respects the preference and stays silent without an update',
+    (tester) async {
+      await tester.pumpWidget(_wrapTestApp(const SizedBox.shrink()));
+      final context = tester.element(find.byType(GlassScaffold));
+      final client = _PendingUpdateClient();
+      final checker = AppUpdateAutoChecker(
+        client: client,
+        onOpenExternalURL: (_) async => false,
+      );
+      await AppUpdatePreferences.shared.setAutoCheckEnabled(false);
+      await checker.checkOnLaunch(context);
+      expect(client.requests, 0);
+      await AppUpdatePreferences.shared.setAutoCheckEnabled(true);
+      client.complete(6010);
+      await checker.checkOnLaunch(context);
+      await tester.pumpAndSettle();
+      expect(client.requests, 1);
+      expect(find.byType(GlassDialog), findsNothing);
+    },
+  );
 
   testWidgets('invokes URL rewrite callback from misc group', (tester) async {
     final store = LogFileStore(directory: tempDir);
@@ -88,6 +165,8 @@ void main() {
 
       expect(find.text('24 小时'), findsOneWidget);
 
+      await tester.ensureVisible(find.text('日志保留'));
+      await tester.pumpAndSettle();
       await tester.tap(find.bySemanticsLabel('增加日志保留'));
       await tester.pumpAndSettle();
       expect(find.text('25 小时'), findsOneWidget);
@@ -108,7 +187,7 @@ void main() {
       await tester.tap(find.bySemanticsLabel('返回'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byType(GlassSwitch));
+      await tester.tap(_switchFor('启用日志'));
       await tester.pumpAndSettle();
       expect(store.isLoggingEnabled, isFalse);
       expect(await store.loadEntries(), isEmpty);
@@ -117,7 +196,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('运行日志'), findsNothing);
 
-      await tester.tap(find.byType(GlassSwitch));
+      await tester.tap(_switchFor('启用日志'));
       await tester.pumpAndSettle();
       expect(store.isLoggingEnabled, isTrue);
 
@@ -126,6 +205,42 @@ void main() {
       expect(find.text('运行日志'), findsOneWidget);
     },
   );
+}
+
+Finder _switchFor(String title) => find.descendant(
+  of: find.widgetWithText(GlassListTile, title),
+  matching: find.byType(GlassSwitch),
+);
+
+class _PendingUpdateClient extends AppUpdateClient {
+  final _result = Completer<AppUpdateCheckResult>();
+  int requests = 0;
+
+  @override
+  Future<AppUpdateCheckResult> checkForUpdate({
+    required String currentVersion,
+    int? currentBuild,
+  }) {
+    requests++;
+    expect(currentVersion, '6.0.1');
+    expect(currentBuild, 6010);
+    return _result.future;
+  }
+
+  void complete(int build) {
+    _result.complete(
+      compareAppUpdate(
+        manifest: AppUpdateManifest.fromJson({
+          'version': '6.0.1',
+          'build': build,
+          'releaseNotes': '修复问题',
+          'downloadURL': 'https://example.org/update.apk',
+        }),
+        currentVersion: const AppVersion(6, 0, 1),
+        currentBuild: 6010,
+      ),
+    );
+  }
 }
 
 Widget _wrapTestApp(Widget child) {

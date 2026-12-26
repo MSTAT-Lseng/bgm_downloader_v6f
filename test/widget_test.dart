@@ -7,11 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
-/// Matches the placeholder text of the page body, not the tab bar labels.
-Finder pageText(String text) =>
-    find.descendant(of: find.byType(Center), matching: find.text(text));
-
-/// Matches the app bar title, not the tab bar labels or the page placeholder.
+/// Matches the app bar title independently of the tab bar labels.
 Finder titleText(String text) =>
     find.descendant(of: find.byType(GlassAppBar), matching: find.text(text));
 
@@ -60,7 +56,7 @@ void main() {
     await tester.tap(find.bySemanticsIdentifier('tab_settings'));
     await tester.pumpAndSettle();
 
-    expect(pageText('设置'), findsOneWidget);
+    expect(find.text('检查更新'), findsOneWidget);
     expect(find.byType(CalendarPage), findsNothing);
     expect(find.bySemanticsLabel('搜索番剧'), findsNothing);
     expect(titleText('设置'), findsOneWidget);
