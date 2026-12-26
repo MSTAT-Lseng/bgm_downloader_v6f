@@ -2,8 +2,8 @@
 
 ## Status
 
-Data layer implemented. The Flutter UI files remain placeholders until the
-subject-detail screen is adapted.
+Data layer and UI implemented. The app injects the comments panel into the
+subject detail screen's 吐槽 tab.
 
 ## Responsibility
 
@@ -24,7 +24,7 @@ required.
 - `lib/modules/BgmComments/src/CommentsParser.dart` — pure HTML parser using the `html` package.
 - `lib/modules/BgmComments/src/CommentsClient.dart` — Dio fetch client with retries and cross-page deduplication.
 - `lib/modules/BgmComments/src/CommentsError.dart` — localized errors.
-- `lib/modules/BgmComments/src/CommentsSection.dart` — embeddable panel: one self-sizing vertical stack holding filter chips, comment cards and status/load-more footer as one integrated list; scrolls with the host page, with automatic load-more near the bottom and error retry.
+- `lib/modules/BgmComments/src/CommentsSection.dart` — embeddable panel: one self-sizing vertical stack holding filter toggles, comment cards and status/load-more footer as one integrated list; scrolls with the host page, with automatic load-more near the bottom and error retry.
 - `lib/modules/BgmComments/src/CommentCard.dart` — self-sizing card showing user, rating, status, time, text, likes and like-emoji images.
 - `test/modules/BgmComments/` — placeholder tests.
 
@@ -46,14 +46,14 @@ required.
   an ISO-8601 local time string, or `null`.
 - `CommentsClient` — `commentsURL(subjectID, page, interestType)`, `fetchPage(...)`, `fetchComments(...)`.
 - `CommentInterestType.displayName` — Chinese filter chip label.
-- `CommentsSection` — takes `subjectID`, an optional `client`, `now`, `onOpenUserProfile`, and `loadMoreIfNeeded(...)`.
-  Inject into a host page; the panel self-sizes to its content (no inner scroll
-  view) and scrolls together with the host page. It loads on first appearance and
-  manages its own filtering and pagination. The host calls `loadMoreIfNeeded`
-  after scrolling or layout while comments are visible. The next page loads within
-  80 logical pixels of the visible bottom, with one request at a time. Failures
-  pause automatic loading; retry preserves existing comments and requests the
-  failed page again.
+- `CommentsSection` — takes `subjectID`, an optional `client`, `dateProvider`,
+  and `onOpenUserProfile`. Its public state exposes `loadMoreIfNeeded(...)` for
+  the host scroll view. Inject it into a host page; the panel self-sizes to its
+  content with no inner scroll view and scrolls with the host page. It loads on
+  first appearance and manages its own filtering and pagination. The next page
+  loads within 80 logical pixels of the host scroll view's bottom, with one
+  request at a time. Failures pause automatic loading; retry preserves existing
+  comments and requests the failed page again.
 
 ## Implementation notes
 

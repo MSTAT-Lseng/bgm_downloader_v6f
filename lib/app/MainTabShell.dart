@@ -6,11 +6,14 @@ import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart'
     show CupertinoColors, CupertinoIcons;
+import 'package:flutter/services.dart'
+    show MethodChannel, MissingPluginException, PlatformException;
 import 'package:flutter/widgets.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 
 import '../modules/BgmCalendar/BgmCalendar.dart';
+import '../modules/BgmComments/BgmComments.dart';
 import '../modules/BgmFavorite/BgmFavorite.dart';
 import '../modules/BgmLogger/BgmLogger.dart';
 import '../modules/BgmSearch/BgmSearch.dart';
@@ -30,6 +33,9 @@ class _MainTabShellState extends State<MainTabShell> {
   // Single source of truth for the tab labels, also used as the app bar title.
   static const List<String> _titles = <String>['日历', '收藏', '源', '设置'];
   static const double _appBarToolbarHeight = 60.0;
+  static const MethodChannel _externalUrlChannel = MethodChannel(
+    'm20.bgm.downloader.v5/external_url',
+  );
   static final BgmLogger _logger = BgmLogger.module('App');
 
   final FavoriteStore _favoriteStore = FavoriteStore();
@@ -99,6 +105,26 @@ class _MainTabShellState extends State<MainTabShell> {
     );
   }
 
+  Future<void> _openExternalURL(Uri url) async {
+    _logger.v('Opening external URL: $url');
+    var opened = false;
+    try {
+      opened =
+          await _externalUrlChannel.invokeMethod<bool>(
+            'openExternalUrl',
+            <String, Object>{'url': url.toString()},
+          ) ??
+          false;
+    } on MissingPluginException {
+      opened = false;
+    } on PlatformException {
+      opened = false;
+    }
+    if (!opened) {
+      _logger.e('Failed to open external URL: $url');
+    }
+  }
+
   void _openSearchResults(String keyword) {
     Navigator.of(context).push(
       GlassPageRoute<void>(
@@ -166,6 +192,15 @@ class _MainTabShellState extends State<MainTabShell> {
     FavoriteEntry? initialFavoriteEntry,
   }) {
     final detailController = SubjectDetailPageController();
+    final commentsKey = GlobalKey<CommentsSectionState>();
+    final commentsView = CommentsSection(
+      key: commentsKey,
+      subjectID: subjectID,
+      onOpenUserProfile: (url) {
+        _logger.v('Opening commenter profile URL: $url');
+        unawaited(_openExternalURL(url));
+      },
+    );
     var isPresentingFavoriteEditor = false;
 
     final route = GlassPageRoute<void>(
@@ -174,6 +209,10 @@ class _MainTabShellState extends State<MainTabShell> {
         preview: preview,
         client: _subjectDetailClient,
         controller: detailController,
+        commentsView: commentsView,
+        onCommentsViewportChanged: (scrollController) {
+          commentsKey.currentState?.loadMoreIfNeeded(scrollController);
+        },
         initialFavoriteState: _makeFavoriteButtonState(initialFavoriteEntry),
         favoriteStateProvider: () async {
           try {
