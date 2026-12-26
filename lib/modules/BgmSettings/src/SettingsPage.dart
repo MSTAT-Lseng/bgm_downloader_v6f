@@ -1,6 +1,5 @@
 // BgmSettings
-// Basic app information, update check, official website entry, and log settings.
-// TODO: Add the website link and open-source group.
+// App information, updates, tools, logging, and open-source notices.
 
 import 'dart:async';
 
@@ -14,6 +13,7 @@ import 'AppUpdateAlert.dart';
 import 'AppUpdateClient.dart';
 import 'AppUpdateManifest.dart';
 import 'AppUpdatePreferences.dart';
+import 'OpenSourceLicensesPage.dart';
 
 /// Host-provided entry points for miscellaneous tools in Settings.
 ///
@@ -70,6 +70,10 @@ class _SettingsPageState extends State<SettingsPage> {
   static const double _appBarToolbarHeight = 60.0;
   static const double _defaultBottomBarInset = 86.0;
   static final BgmLogger _logger = BgmLogger.module('BgmSettings');
+  static final _websiteURL = Uri.parse('https://mstat.top/bgm_downloader/');
+  static final _githubURL = Uri.parse(
+    'https://github.com/MSTAT-Lseng/bgm_downloader_v6f',
+  );
 
   late LogFileStore _logStore;
   late ScrollController _scrollController;
@@ -269,6 +273,28 @@ class _SettingsPageState extends State<SettingsPage> {
         setState(() => _isSavingAutoCheck = false);
       }
     }
+  }
+
+  Future<void> _openLink(Uri url, String failureTitle) async {
+    _logger.i('Opening external link from Settings: $url');
+    try {
+      if (await widget.onOpenExternalURL?.call(url) ?? false) return;
+    } on Exception catch (error) {
+      _logger.w('Failed to open $url', error: error);
+    }
+    if (!mounted) return;
+    await AppUpdateAlert.simple(
+      context,
+      title: failureTitle,
+      message: '请稍后重试。',
+    );
+  }
+
+  void _openLicenses() {
+    _logger.i('Opening open source licenses from Settings');
+    Navigator.of(context).push(
+      GlassPageRoute<void>(builder: (_) => const OpenSourceLicensesPage()),
+    );
   }
 
   void _openURLRewrite() {
@@ -500,6 +526,17 @@ class _SettingsPageState extends State<SettingsPage> {
                         : null,
                     onTap: canCheck ? () => unawaited(_checkForUpdate()) : null,
                   ),
+                  Semantics(
+                    link: true,
+                    hint: '在浏览器中打开官方网站',
+                    child: GlassListTile(
+                      leading: Icon(CupertinoIcons.globe, color: systemBlue),
+                      title: const Text('官方网站'),
+                      titleStyle: rowTitle,
+                      trailing: GlassListTile.chevron,
+                      onTap: () => unawaited(_openLink(_websiteURL, '无法打开网站')),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -647,6 +684,38 @@ class _SettingsPageState extends State<SettingsPage> {
                     enabled: _isLoggingEnabled,
                     onDecrease: () => _stepRetentionHours(-1),
                     onIncrease: () => _stepRetentionHours(1),
+                  ),
+                ],
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 12)),
+            SliverToBoxAdapter(
+              child: GlassGroupedSection(
+                surfaceStyle: GlassSurfaceStyle.solid,
+                header: const Text('开源'),
+                children: <Widget>[
+                  Semantics(
+                    link: true,
+                    hint: '在浏览器中打开 GitHub 主页',
+                    child: GlassListTile(
+                      leading: Icon(
+                        CupertinoIcons.link_circle,
+                        color: systemBlue,
+                      ),
+                      title: const Text('前往 GitHub 主页'),
+                      titleStyle: rowTitle,
+                      onTap: () => unawaited(_openLink(_githubURL, '无法打开网页')),
+                    ),
+                  ),
+                  GlassListTile(
+                    leading: Icon(
+                      CupertinoIcons.chevron_left_slash_chevron_right,
+                      color: systemBlue,
+                    ),
+                    title: const Text('开源许可证'),
+                    titleStyle: rowTitle,
+                    trailing: GlassListTile.chevron,
+                    onTap: _openLicenses,
                   ),
                 ],
               ),

@@ -40,3 +40,4 @@ flutter:
   assets:
     - lib/modules/BgmOnboarding/resources/
     - lib/modules/BgmSourceModule/resources/
+    - lib/modules/BgmSettings/resources/

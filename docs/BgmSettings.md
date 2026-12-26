@@ -3,8 +3,7 @@
 ## Status
 
 `SettingsPage` includes app information, manual and automatic update checks,
-miscellaneous tools, import/export actions, and logging controls. The official
-website link and open-source group are still planned.
+miscellaneous tools, import/export actions, and logging controls. The official website link and open-source group.
 
 ## Responsibility
 
@@ -22,12 +21,8 @@ The Logs group controls logging, the log viewer, export, and retention in hours.
 - `lib/modules/BgmSettings/src/AppUpdatePreferences.dart` — the "自动检查更新" flag (`BgmSettings.autoCheckUpdate`, default `true`).
 - `lib/modules/BgmSettings/src/AppUpdateAlert.dart` — the shared dialog builders used by both the manual and the launch-time check.
 - `lib/modules/BgmSettings/src/AppUpdateAutoChecker.dart` — the launch-time check.
-- `lib/modules/BgmSettings/src/OpenSourceLicensesPage.dart` — the pushed "开源许可证" page listing the app's own license and the third-party project licenses, plus the pushed full-text page.
-- `lib/modules/BgmSettings/resources/` — bundled license texts:
-  `GPLv3.txt` (this app) plus the licenses of the pinned third-party packages.
-  The Android port must bundle the license texts of the Dart packages it actually
-  ships (`video_player`, `chewie`, `dio`, `html`, `archive`, `yaml`,
-  `liquid_glass_widgets`) instead of the iOS dependency set.
+- `lib/modules/BgmSettings/src/OpenSourceLicensesPage.dart` — the pushed "开源许可证" page listing the app's own license, pinned Dart packages, Android dependencies, bundled JavaScript/QuickJS components, and fonts, plus the pushed full-text page.
+- `lib/modules/BgmSettings/resources/` — verbatim license and notice texts for the pinned packages and bundled components shown by the page.
 - `test/modules/BgmSettings/` — manifest, client, launch check, and settings widget tests.
 - `ServerConfig/app-update.json.example` — sample remote manifest published on the update server.
 
@@ -102,18 +97,11 @@ rejects the whole manifest. Responses larger than 64 KiB are rejected.
   file, blocks the "查看日志" row from selection, and disables the retention
   stepper until logging is turned back on. Turning it on restores both rows.
 
-## Remaining planned settings
+## Settings links
 
-- The app layer supplies `https://mstat.top/bgm_downloader/` for the official
-  website link. Selecting it opens the system browser.
-- The "开源" group follows the Logs group and holds "前往 GitHub 主页", which opens
-  `https://github.com/MSTAT-Lseng/bgm_downloader_v6i` in the system browser, and
-  "开源许可证", which pushes a read-only page listing the app's own GPLv3 license
-  plus the licenses of the pinned third-party packages. Each row pushes a read-only,
-  scrollable page with the full license text bundled under `resources/`. The bundled
-  texts must be verbatim copies of the license files shipped by the pinned dependency
-  versions; update them together with those pins. A missing resource shows
-  "未找到许可证全文。" instead of an empty page.
+- The app layer opens `https://mstat.top/bgm_downloader/` for the official website link through the existing external URL channel. A failed open shows a retry message.
+- The "开源" group follows the Logs group and holds "前往 GitHub 主页", which opens `https://github.com/MSTAT-Lseng/bgm_downloader_v6f` in the system browser, and "开源许可证", which pushes a read-only page listing the app's own GPLv3 license plus the licenses and notices of the pinned third-party packages and native components.
+- Each row pushes a read-only, scrollable page with the full license text bundled under `resources/`. The bundled texts must be verbatim copies of the license files shipped by the pinned dependency versions. Update them together with those pins. A missing resource shows "未找到许可证全文。".
 
 ## Validation
 
