@@ -13,6 +13,7 @@ import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 import '../modules/BgmCalendar/BgmCalendar.dart';
 import '../modules/BgmFavorite/BgmFavorite.dart';
 import '../modules/BgmLogger/BgmLogger.dart';
+import '../modules/BgmSearch/BgmSearch.dart';
 import '../modules/BgmSettings/BgmSettings.dart';
 import '../modules/BgmSourceModule/BgmSourceModule.dart';
 import '../modules/BgmSubjectDetail/BgmSubjectDetail.dart';
@@ -51,6 +52,7 @@ class _MainTabShellState extends State<MainTabShell> {
       CalendarPage(
         controller: _calendarController,
         onSelectSubject: _openSubjectDetail,
+        onSearchKeyword: _openSearchResults,
       ),
       FavoritesPage(
         store: _favoriteStore,
@@ -93,6 +95,31 @@ class _MainTabShellState extends State<MainTabShell> {
     Navigator.of(context).push(
       GlassPageRoute<void>(
         builder: (_) => URLRewriteListPage(store: URLRewriteStore.shared),
+      ),
+    );
+  }
+
+  void _openSearchResults(String keyword) {
+    Navigator.of(context).push(
+      GlassPageRoute<void>(
+        builder: (_) => SearchResultsPage(
+          keyword: keyword,
+          onSelectSubject: _openSubjectDetailFromSearch,
+        ),
+      ),
+    );
+  }
+
+  void _openSubjectDetailFromSearch(SearchSubject subject) {
+    _logger.v('Navigating from Search to subject ${subject.id}');
+    _pushSubjectDetail(
+      subjectID: subject.id,
+      preview: SubjectDetailPreview(
+        title: subject.displayTitle,
+        coverURL: subject.preferredCoverURL,
+        airDate: subject.date,
+        ratingScore: subject.rating?.score,
+        ratingTotal: subject.rating?.total,
       ),
     );
   }

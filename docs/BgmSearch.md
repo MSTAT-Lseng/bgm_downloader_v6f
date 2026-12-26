@@ -2,7 +2,10 @@
 
 ## Status
 
-Backend is implemented. The Flutter result-page and result-row widgets remain TODO placeholders until the user-interface port is requested.
+`MainTabShell` opens `SearchResultsPage` when the calendar submits a keyword.
+Typing in the calendar still filters its local schedule. Selecting a search
+result opens the existing subject detail route with a preview of the title,
+cover, air date, score, and vote count.
 
 ## Responsibility
 
@@ -15,11 +18,11 @@ subjects so the host app can open a subject detail page.
 - `lib/modules/BgmSearch/BgmSearch.dart` — module barrel file.
 - `lib/modules/BgmSearch/src/SearchModels.dart` — response models and display helpers (`displayTitle`, `preferredCoverURL`).
 - `lib/modules/BgmSearch/src/SearchClient.dart` — network client.
-- `lib/modules/BgmSearch/src/SearchResultsPage.dart` — result list page (UI TODO).
-- `lib/modules/BgmSearch/src/SearchResultTile.dart` — result row (UI TODO).
+- `lib/modules/BgmSearch/src/SearchResultsPage.dart` — paginated results, empty state, and retry controls.
+- `lib/modules/BgmSearch/src/SearchResultTile.dart` — cover, display title, distinct original title, air date, and rating.
 - `lib/modules/BgmSearch/src/SearchImageLoader.dart` — cover image loader with downsampling, off-main-thread decoding, memory/disk caching, and in-flight request deduplication.
 - `lib/modules/BgmSearch/src/BgmSearch.dart` — module version constant and logger.
-- `test/modules/BgmSearch/` — backend model and client tests.
+- `test/modules/BgmSearch/` — model, client, and widget tests.
 
 ## Dependencies
 
@@ -28,9 +31,16 @@ subjects so the host app can open a subject detail page.
 - `dio` for HTTP
 - `path_provider` for the application cache directory
 - Flutter image APIs for cover decoding
+- `cupertino_ui`, `material_ui`, and `liquid_glass_widgets` for the result page
 
 ## Public API
 
+- `SearchResultsPage` uses the trimmed `keyword` as the title and query. It accepts
+  optional `client`, `imageLoader`, and `onSelectSubject` arguments. The callback
+  passes the selected `SearchSubject` to the host, keeping navigation outside the module.
+- `SearchResultTile` displays a `subject` using the supplied `imageLoader` and
+  accepts an optional `onTap` callback. The tile cancels obsolete cover requests
+  and disposes the cloned image handles it owns.
 - `SearchClient` queries the search endpoint.
   - `searchSubjects(keyword, offset = 0)` sends `POST /v0/search/subjects` with a JSON body `{ "keyword": …, "filter": { "type": [2] } }` and `limit`/`offset` as query parameters.
   - `baseURL` defaults to `https://api.bgm.tv`.
@@ -48,7 +58,11 @@ subjects so the host app can open a subject detail page.
 
 - The top-level `type` field in the request body is ignored by the API. Anime filtering must be sent as `filter.type: [2]`.
 - `limit` and `offset` are honored as query parameters. Values inside the JSON body are ignored.
-- `SearchClient.searchSubjects` accepts an `offset` for on-demand paging. Page merging, duplicate removal, retry controls, and footer state belong to the pending result-page UI.
+- When the last row comes into view, the page requests the next offset using
+  the number of displayed results. It appends unique subject IDs in order and
+  stops at `total` or when a page adds no new IDs. A failed page can be retried
+  in the footer without clearing earlier results. Changing the keyword or
+  leaving the page cancels the outstanding request.
 - An empty keyword is rejected client-side with `SearchClientError.emptyKeyword` instead of calling the API.
 - Cover URLs using `http://` are upgraded to `https://` before use.
 
