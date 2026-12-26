@@ -112,7 +112,9 @@ class _FavoriteStatusFilterBarState extends State<FavoriteStatusFilterBar> {
               right: 0,
               bottom: 0,
               height: separatorHeight,
-              child: ColoredBox(color: separatorColor),
+              child: ColoredBox(
+                color: separatorColor.withValues(alpha: separatorColor.a * 0.6),
+              ),
             ),
           ],
         ),

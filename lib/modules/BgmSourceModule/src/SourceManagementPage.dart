@@ -273,16 +273,39 @@ class _SourceManagementPageState extends State<SourceManagementPage> {
       title: '从网络链接导入',
       message: '请输入搜索源 .zip 压缩包的完整 http(s) 下载链接：',
       content: Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: CupertinoTextField(
-          controller: textController,
-          placeholder: 'https://example.com/source.zip',
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          enableSuggestions: false,
-          clearButtonMode: OverlayVisibilityMode.editing,
-          contextMenuBuilder: GlassEditMenu.adaptiveBuilder,
-          magnifierConfiguration: GlassTextMagnifier.adaptiveConfiguration,
+        padding: const EdgeInsets.only(top: 6),
+        child: ValueListenableBuilder<TextEditingValue>(
+          valueListenable: textController,
+          builder: (context, value, _) => GlassTextField(
+            controller: textController,
+            placeholder: 'https://example.com/source.zip',
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            enableSuggestions: false,
+            surfaceStyle: GlassSurfaceStyle.solid,
+            shape: const LiquidRoundedSuperellipse(borderRadius: 22),
+            color: CupertinoTheme.brightnessOf(context) == Brightness.light
+                ? const Color(0xFFD8D8D8)
+                : CupertinoColors.systemGrey5.resolveFrom(context),
+            textStyle: const TextStyle(fontSize: 15),
+            placeholderStyle: TextStyle(
+              fontSize: 15,
+              color: CupertinoColors.secondaryLabel.resolveFrom(context),
+            ),
+            suffixIcon: value.text.isEmpty
+                ? null
+                : TextFieldTapRegion(
+                    child: Icon(
+                      CupertinoIcons.clear_circled_solid,
+                      size: 18,
+                      color: CupertinoColors.secondaryLabel.resolveFrom(
+                        context,
+                      ),
+                    ),
+                  ),
+            suffixSemanticLabel: '清除链接',
+            onSuffixTap: textController.clear,
+          ),
         ),
       ),
       actions: <GlassDialogAction>[

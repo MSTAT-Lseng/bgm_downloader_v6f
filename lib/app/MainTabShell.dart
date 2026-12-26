@@ -363,13 +363,16 @@ class _MainTabShellState extends State<MainTabShell> {
       // CupertinoTheme.scaffoldBackgroundColor. The dynamic color resolves
       // against the system brightness.
       backgroundColor: backgroundColor,
+      // The favorites list scrolls below its fixed filters, clear of the title.
+      topEdgeFade: isFavoritesTab ? false : null,
       appBar: GlassAppBar(
         title: Text(_titles[_selectedIndex]),
         toolbarHeight: _appBarToolbarHeight,
+        surfaceStyle: isFavoritesTab
+            ? GlassAppBarSurfaceStyle.transparent
+            : GlassAppBarSurfaceStyle.automatic,
         scrollController: isCalendarTab
             ? _calendarController.scrollController
-            : isFavoritesTab
-            ? _favoritesController.scrollController
             : isSourcesTab
             ? _sourcesController.scrollController
             : isSettingsTab
