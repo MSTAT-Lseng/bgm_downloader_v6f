@@ -17,6 +17,7 @@ import '../modules/BgmComments/BgmComments.dart';
 import '../modules/BgmFavorite/BgmFavorite.dart';
 import '../modules/BgmImportExport/BgmImportExport.dart';
 import '../modules/BgmLogger/BgmLogger.dart';
+import '../modules/BgmOnboarding/BgmOnboarding.dart';
 import '../modules/BgmSearch/BgmSearch.dart';
 import '../modules/BgmSettings/BgmSettings.dart';
 import '../modules/BgmSourceModule/BgmSourceModule.dart';
@@ -41,6 +42,11 @@ class _MainTabShellState extends State<MainTabShell> {
 
   final FavoriteStore _favoriteStore = FavoriteStore();
   final SourceModuleStore _sourceModuleStore = SourceModuleStore();
+  final SourceUpdateClient _sourceUpdateClient = SourceUpdateClient();
+  final AppUpdateClient _updateClient = AppUpdateClient();
+  late final AppLifecycleListener _lifecycle;
+  bool _checkingOnboarding = false;
+  bool _startedUpdateCheck = false;
   final SubjectDetailClient _subjectDetailClient = SubjectDetailClient();
   final CalendarPageController _calendarController = CalendarPageController();
   final FavoritesPageController _favoritesController =
@@ -67,15 +73,9 @@ class _MainTabShellState extends State<MainTabShell> {
   void initState() {
     super.initState();
     _sourcesController.addListener(_handleSourcesControllerChanged);
-    final updateClient = AppUpdateClient();
+    _lifecycle = AppLifecycleListener(onResume: _ensureOnboarding);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      // TODO: Defer this check until onboarding finishes once it is wired up.
-      final checker = AppUpdateAutoChecker(
-        client: updateClient,
-        onOpenExternalURL: _openExternalURL,
-      );
-      unawaited(checker.checkOnLaunch(context));
+      if (mounted) unawaited(_ensureOnboarding());
     });
     _pages = <Widget>[
       CalendarPage(
@@ -92,10 +92,12 @@ class _MainTabShellState extends State<MainTabShell> {
       SourceManagementPage(
         store: _sourceModuleStore,
         controller: _sourcesController,
+        updateClient: _sourceUpdateClient,
+        onInstallRecommendedSources: _showPresetModules,
       ),
       SettingsPage(
         scrollController: _settingsScrollController,
-        updateClient: updateClient,
+        updateClient: _updateClient,
         onOpenExternalURL: _openExternalURL,
         importExportActions: SettingsImportExportActions(
           onExport: () => _importExportCoordinator.exportArchive(context),
@@ -107,6 +109,75 @@ class _MainTabShellState extends State<MainTabShell> {
         ),
       ),
     ];
+  }
+
+  Future<void> _ensureOnboarding() async {
+    if (_checkingOnboarding || !mounted) return;
+    _checkingOnboarding = true;
+    try {
+      var completed = false;
+      try {
+        completed = await OnboardingPreferences.shared.hasCompletedOnboarding;
+      } catch (error) {
+        _logger.w('Could not read onboarding state', error: error);
+      }
+      if (!mounted) return;
+      if (!completed) {
+        if (ModalRoute.of(context)?.isCurrent != true) return;
+        final finished = await OnboardingPage(
+          installedModulesProvider: _installedPresetModules,
+          installModule: _installPresetModule,
+          onDidInstallModules: _sourcesController.reloadSources,
+        ).show(context);
+        if (!mounted || finished != true) return;
+      }
+      if (_startedUpdateCheck) return;
+      _startedUpdateCheck = true;
+      final checker = AppUpdateAutoChecker(
+        client: _updateClient,
+        onOpenExternalURL: _openExternalURL,
+      );
+      unawaited(checker.checkOnLaunch(context));
+    } finally {
+      _checkingOnboarding = false;
+    }
+  }
+
+  Future<Map<String, InstalledPresetModuleInfo>>
+  _installedPresetModules() async {
+    final records = await _sourceModuleStore.listSources();
+    return {
+      for (final record in records)
+        record.packageName: InstalledPresetModuleInfo(
+          package: record.packageName,
+          versionName: record.versionName,
+          versionCode: record.versionCode,
+        ),
+    };
+  }
+
+  Future<void> _installPresetModule(PresetModuleItem item) async {
+    final url = item.resolvedDownloadURL;
+    if (url == null) throw PresetModuleError.invalidDownloadURL(item.download);
+    await _sourceUpdateClient.downloadAndInstall(
+      url,
+      expectedPackageName: item.package,
+      store: _sourceModuleStore,
+    );
+  }
+
+  void _showPresetModules() {
+    if (_sourcesController.isBusy ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    unawaited(
+      PresetModulesSheet(
+        installedModulesProvider: _installedPresetModules,
+        installModule: _installPresetModule,
+        onDidInstallModules: _sourcesController.reloadSources,
+      ).show(context),
+    );
   }
 
   void _handleSourcesControllerChanged() {
@@ -436,6 +507,7 @@ class _MainTabShellState extends State<MainTabShell> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _sourcesController.removeListener(_handleSourcesControllerChanged);
     _calendarController.dispose();
     _favoritesController.dispose();
@@ -532,6 +604,11 @@ class _MainTabShellState extends State<MainTabShell> {
                       maxLines: 2,
                       height: 56,
                       onTap: _sourcesController.promptRemoteURLImport,
+                    ),
+                    GlassMenuItem(
+                      title: '安装推荐模块',
+                      icon: const Icon(CupertinoIcons.arrow_down_to_line),
+                      onTap: _showPresetModules,
                     ),
                   ],
                 ),

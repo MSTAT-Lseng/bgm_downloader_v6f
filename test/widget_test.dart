@@ -6,6 +6,7 @@ import 'package:bgm_downloader/modules/BgmCalendar/BgmCalendar.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Matches the app bar title independently of the tab bar labels.
 Finder titleText(String text) =>
@@ -17,6 +18,9 @@ Finder tabLabel(String text) =>
 
 void main() {
   testWidgets('shows four tabs and switches pages', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'BgmOnboarding.hasCompletedOnboarding': true,
+    });
     final semantics = tester.ensureSemantics();
     await tester.pumpWidget(const BgmApp());
     await tester.pumpAndSettle();

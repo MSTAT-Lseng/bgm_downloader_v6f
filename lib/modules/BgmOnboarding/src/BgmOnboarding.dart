@@ -1,3 +1,8 @@
 // BgmOnboarding
-// First-launch onboarding sheet, preferences, and recommended module catalog client.
-// TODO: Port from bgm_downloader_v6i Modules/BgmOnboarding/Sources/BgmOnboarding/BgmOnboarding.swift.
+
+import '../../BgmLogger/BgmLogger.dart';
+
+abstract final class BgmOnboarding {
+  static const version = '1.0.0';
+  static final logger = BgmLogger.module('BgmOnboarding');
+}

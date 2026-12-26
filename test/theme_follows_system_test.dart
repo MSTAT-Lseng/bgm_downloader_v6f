@@ -7,6 +7,7 @@ import 'package:bgm_downloader/modules/BgmCalendar/BgmCalendar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 Widget appWithGlassTheme() {
   // Mirrors lib/main.dart so the glass theme is in scope.
@@ -22,6 +23,9 @@ Widget appWithGlassTheme() {
 void main() {
   for (final brightness in Brightness.values) {
     testWidgets('follows system $brightness', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'BgmOnboarding.hasCompletedOnboarding': true,
+      });
       tester.platformDispatcher.platformBrightnessTestValue = brightness;
       addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
 

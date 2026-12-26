@@ -50,9 +50,10 @@ sources, and settings, backed by the entry widgets of `BgmCalendar`,
 `BgmSubjectDetail` page, with the `BgmComments` panel injected by the app layer,
 and the detail screen's favorite action presents the `BgmFavorite` editor.
 
-`MainTabShell` schedules the optional [app update check](BgmSettings.md) once
-after the first frame. When `BgmOnboarding` is integrated, defer that check
-until the first-launch flow finishes.
+`MainTabShell` checks [first-launch onboarding](BgmOnboarding.md) after the
+first frame and on resume. The optional [app update check](BgmSettings.md)
+runs once per launch after onboarding has completed. The shell injects the
+same source store and installer into both recommended module entry points.
 
 ## Third-party library mapping
 
