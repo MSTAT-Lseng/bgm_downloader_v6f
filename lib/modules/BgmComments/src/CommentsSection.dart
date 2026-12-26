@@ -124,27 +124,21 @@ class CommentsSectionState extends State<CommentsSection> {
 
   Widget _buildFilters(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 2, 0, 8),
+      padding: const EdgeInsets.only(top: 10, bottom: 8),
       child: Row(
+        spacing: 8,
         children: <Widget>[
-          for (
-            var index = 0;
-            index < CommentInterestType.values.length;
-            index++
-          )
+          for (final type in CommentInterestType.values)
             Expanded(
-              child: Padding(
-                padding: EdgeInsets.only(left: index == 0 ? 0 : 3),
-                child: GlassToggle.button(
-                  value: _filter == CommentInterestType.values[index],
-                  onChanged: (_) =>
-                      _handleFilterChanged(CommentInterestType.values[index]),
-                  label: CommentInterestType.values[index].displayName,
-                  height: 34,
-                  minHeight: 34,
-                  surfaceStyle: GlassSurfaceStyle.solid,
-                  semanticsInMutuallyExclusiveGroup: true,
-                ),
+              child: GlassToggle.button(
+                value: _filter == type,
+                onChanged: (_) => _handleFilterChanged(type),
+                label: type.displayName,
+                labelStyle: const TextStyle(fontSize: 13),
+                padding: const EdgeInsets.all(4),
+                minHeight: 30,
+                surfaceStyle: GlassSurfaceStyle.solid,
+                semanticsInMutuallyExclusiveGroup: true,
               ),
             ),
         ],

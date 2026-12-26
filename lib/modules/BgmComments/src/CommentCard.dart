@@ -42,36 +42,39 @@ class CommentCard extends StatelessWidget {
         children: <Widget>[
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
+            spacing: 8,
             children: <Widget>[
-              Flexible(
-                child: Semantics(
-                  button: canOpenProfile,
-                  label: canOpenProfile ? '打开用户主页：$username' : username,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: canOpenProfile
-                        ? () => onOpenUserProfile!(userURL)
-                        : null,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 2),
-                      child: Text(
-                        username,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: canOpenProfile
-                              ? CupertinoTheme.of(context).primaryColor
-                              : labelColor,
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Semantics(
+                    button: canOpenProfile,
+                    label: canOpenProfile ? '打开用户主页：$username' : username,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: canOpenProfile
+                          ? () => onOpenUserProfile!(userURL)
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Text(
+                          username,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: canOpenProfile
+                                ? CupertinoTheme.of(context).primaryColor
+                                : labelColor,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-              if (comment.rating != null && comment.rating! > 0) ...<Widget>[
-                const SizedBox(width: 8),
+              if (comment.rating != null && comment.rating! > 0)
                 Text(
                   '★ ${comment.rating}',
                   style: const TextStyle(
@@ -80,12 +83,8 @@ class CommentCard extends StatelessWidget {
                     color: CupertinoColors.systemOrange,
                   ),
                 ),
-              ],
-              if (comment.interestStatus?.trim().isNotEmpty ==
-                  true) ...<Widget>[
-                const SizedBox(width: 8),
+              if (comment.interestStatus?.trim().isNotEmpty == true)
                 _CommentStatusBadge(text: comment.interestStatus!.trim()),
-              ],
             ],
           ),
           if (time.isNotEmpty) ...<Widget>[
@@ -102,6 +101,7 @@ class CommentCard extends StatelessWidget {
           const SizedBox(height: 6),
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
+            spacing: 10,
             children: <Widget>[
               Text(
                 '赞 ${comment.likes}',
@@ -111,13 +111,21 @@ class CommentCard extends StatelessWidget {
                   color: secondaryLabel,
                 ),
               ),
-              if (comment.likeEmojis.isNotEmpty) ...<Widget>[
-                const SizedBox(width: 10),
-                for (final emojiID in comment.likeEmojis) ...<Widget>[
-                  _CommentEmojiImage(key: ValueKey(emojiID), emojiID: emojiID),
-                  const SizedBox(width: 4),
-                ],
-              ],
+              if (comment.likeEmojis.isNotEmpty)
+                Expanded(
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: <Widget>[
+                      for (final emojiID in comment.likeEmojis)
+                        _CommentEmojiImage(
+                          key: ValueKey(emojiID),
+                          emojiID: emojiID,
+                        ),
+                    ],
+                  ),
+                ),
             ],
           ),
         ],
