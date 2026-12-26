@@ -19,8 +19,6 @@
 
 ## 应用截图
 
-以下截图目前沿用自 iOS 原生工程（`bgm_downloader_v6i`）作为功能界面参考，Android 端界面布局与交互基本一致（待替换为 Android 实机截图）。
-
 <table>
   <tr>
     <td align="center">
