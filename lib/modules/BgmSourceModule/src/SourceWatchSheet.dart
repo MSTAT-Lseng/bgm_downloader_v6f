@@ -499,6 +499,9 @@ class _SourceWatchSheetState extends State<SourceWatchSheet> {
                       child: GlassIconButton(
                         icon: const Icon(CupertinoIcons.xmark),
                         semanticLabel: '关闭',
+                        surfaceStyle: GlassSurfaceStyle.glass,
+                        useOwnLayer: true,
+                        quality: GlassQuality.premium,
                         onPressed: () => Navigator.of(context).maybePop(),
                       ),
                     ),
@@ -681,34 +684,44 @@ class _SourceWatchSheetState extends State<SourceWatchSheet> {
                 16,
                 bottomInset > 0 ? 18 : (safeBottom + 24),
               ),
-              child: GlassTextField.search(
-                controller: _searchController,
-                focusNode: _searchFocusNode,
-                enabled: !_isBusy,
-                placeholder: '输入番剧名称',
-                prefixIcon: Icon(
-                  CupertinoIcons.search,
-                  size: 18,
-                  color: tertiaryLabel,
+              // Disabling the underlying CupertinoTextField adds a gray fill.
+              child: IgnorePointer(
+                ignoring: _isBusy,
+                child: GlassTextField.search(
+                  controller: _searchController,
+                  focusNode: _searchFocusNode,
+                  readOnly: _isBusy,
+                  placeholder: '输入番剧名称',
+                  prefixIcon: Icon(
+                    CupertinoIcons.search,
+                    size: 18,
+                    color: tertiaryLabel,
+                  ),
+                  suffixIcon: _searchController.text.isEmpty
+                      ? null
+                      : const Icon(CupertinoIcons.clear_circled_solid),
+                  suffixSemanticLabel: '清除搜索内容',
+                  onSuffixTap: () {
+                    _searchController.clear();
+                    _handleSearchTextChanged('');
+                  },
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  surfaceStyle: GlassSurfaceStyle.glass,
+                  textStyle: TextStyle(
+                    fontSize: 16,
+                    color: _isBusy ? secondaryLabel : labelColor,
+                  ),
+                  placeholderStyle: TextStyle(
+                    fontSize: 16,
+                    color: tertiaryLabel,
+                  ),
+                  contextMenuBuilder: GlassEditMenu.adaptiveBuilder,
+                  magnifierConfiguration:
+                      GlassTextMagnifier.adaptiveConfiguration,
+                  onChanged: _handleSearchTextChanged,
+                  onSubmitted: _handleSearchSubmitted,
                 ),
-                suffixIcon: _searchController.text.isEmpty
-                    ? null
-                    : const Icon(CupertinoIcons.clear_circled_solid),
-                suffixSemanticLabel: '清除搜索内容',
-                onSuffixTap: () {
-                  _searchController.clear();
-                  _handleSearchTextChanged('');
-                },
-                autocorrect: false,
-                enableSuggestions: false,
-                surfaceStyle: GlassSurfaceStyle.glass,
-                textStyle: TextStyle(fontSize: 16, color: labelColor),
-                placeholderStyle: TextStyle(fontSize: 16, color: tertiaryLabel),
-                contextMenuBuilder: GlassEditMenu.adaptiveBuilder,
-                magnifierConfiguration:
-                    GlassTextMagnifier.adaptiveConfiguration,
-                onChanged: _handleSearchTextChanged,
-                onSubmitted: _handleSearchSubmitted,
               ),
             ),
           ],

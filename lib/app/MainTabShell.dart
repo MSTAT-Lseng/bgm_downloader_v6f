@@ -418,7 +418,8 @@ class _MainTabShellState extends State<MainTabShell> {
                 GlassPullDownButton(
                   icon: const Icon(CupertinoIcons.add),
                   menuSemanticLabel: '添加搜索源',
-                  items: <GlassMenuItem>[
+                  items: <Widget>[
+                    const GlassMenuLabel(title: '添加搜索源'),
                     GlassMenuItem(
                       title: '从本地文件导入 (.zip)',
                       icon: const Icon(CupertinoIcons.folder),

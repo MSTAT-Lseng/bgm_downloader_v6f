@@ -5,12 +5,14 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/services.dart' show SystemChrome;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 
 import '../../BgmSourceParser/BgmSourceParser.dart';
 import 'BgmSourceModule.dart';
+import 'SourceNativePlayerView.dart';
 import 'SourceWebViewDataStore.dart';
 import 'WebViewProgressBar.dart';
 
@@ -50,6 +52,7 @@ class _SourceBrowserPageState extends State<SourceBrowserPage>
   InAppWebViewController? _webViewController;
   bool _prepared = false;
   bool _hasLeft = false;
+  bool _isFullscreen = false;
   bool _errorDialogShowing = false;
   bool _invalidSchemeHandled = false;
 
@@ -153,8 +156,22 @@ class _SourceBrowserPageState extends State<SourceBrowserPage>
     super.dispose();
   }
 
+  void _setFullscreen(bool fullscreen) {
+    if (_hasLeft || _isFullscreen == fullscreen) return;
+    _isFullscreen = fullscreen;
+    // The WebView plugin manages system bars for its native fullscreen view.
+    unawaited(
+      SystemChrome.setPreferredOrientations(
+        fullscreen
+            ? SourceNativePlayerOrientation.fullScreenOrientations
+            : SourceNativePlayerOrientation.portraitOrientations,
+      ),
+    );
+  }
+
   void _leaveAndCleanup() {
     if (_hasLeft) return;
+    _setFullscreen(false);
     _hasLeft = true;
     final controller = _webViewController;
     _webViewController = null;
@@ -376,6 +393,8 @@ class _SourceBrowserPageState extends State<SourceBrowserPage>
                         },
                       );
                     },
+                    onEnterFullscreen: (_) => _setFullscreen(true),
+                    onExitFullscreen: (_) => _setFullscreen(false),
                     onLoadStart: (_, _) {
                       if (!_hasLeft) _progressController.start();
                     },
