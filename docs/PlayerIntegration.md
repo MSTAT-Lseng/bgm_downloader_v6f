@@ -38,6 +38,9 @@ stage contract.
 
 ## Integration contract (planned)
 
+- The player stays fixed while the line menu and episode list scroll together.
+  Only an episode tap starts a new selection. Browsing another group leaves the
+  current player and any pending stream resolution intact.
 - The player view owns the `VideoPlayerController` and the `ChewieController`.
   Public playback API is called on the main isolate.
 - Creation takes a stream URL (or local file path) plus the resolved headers,

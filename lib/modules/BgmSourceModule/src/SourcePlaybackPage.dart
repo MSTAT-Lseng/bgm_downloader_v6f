@@ -1,9 +1,10 @@
 // BgmSourceModule
-// Standalone playback screen with a fixed native player and wrapping episode grid.
+// Fixed native player above a scrolling line menu and episode list.
 
 import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 
@@ -36,8 +37,9 @@ class _PlaybackOp {
     : kind = _PlaybackOpKind.episode;
 }
 
-/// Standalone playback page combining a fixed 16:9 native player above line
-/// headers and a left-aligned wrapping collection of single-line episodes.
+typedef _ActiveEpisode = ({_PlaybackOp op, bool pending});
+
+/// Standalone playback page with a fixed 16:9 player and episode selection.
 class SourcePlaybackPage extends StatefulWidget {
   static const String selectEpisodeAsset =
       'lib/modules/BgmSourceModule/resources/player_select_episode.png';
@@ -80,11 +82,9 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
 
   final SourceNativePlayerController _playerController =
       SourceNativePlayerController();
-  final ScrollController _scrollController = ScrollController();
+  final _activeEpisode = ValueNotifier<_ActiveEpisode?>(null);
 
   List<_EpisodeSection> _sections = const <_EpisodeSection>[];
-  (int, int)? _selectedEpisode;
-  (int, int)? _pendingEpisode;
   _PlaybackOp _retryOperation = const _PlaybackOp.catalog();
   int _operationID = 0;
   bool _hasLeft = false;
@@ -97,11 +97,6 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
     _playerController.onFailure = (message, errorCode) {
       if (_hasLeft || !mounted) return;
       _playerController.stop();
-      final selected = _selectedEpisode;
-      if (selected != null) {
-        _retryOperation = _PlaybackOp.episode(selected.$1, selected.$2);
-      }
-      setState(() => _selectedEpisode = null);
       final code = (errorCode != null && errorCode.isNotEmpty)
           ? errorCode
           : 'UNKNOWN';
@@ -116,7 +111,7 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
     _hasLeft = true;
     _operationID += 1;
     _playerController.dispose();
-    _scrollController.dispose();
+    _activeEpisode.dispose();
     super.dispose();
   }
 
@@ -146,6 +141,8 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
   }
 
   void _showFailure(String code) {
+    // Keep the original operation for retry and browser fallback.
+    _activeEpisode.value = null;
     final failed = _failedEpisode();
     final canOpen =
         failed != null &&
@@ -159,23 +156,6 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
     );
   }
 
-  void _playLine(int sectionIndex) {
-    if (sectionIndex < 0 || sectionIndex >= _sections.length) return;
-    final episodes = _sections[sectionIndex].episodes;
-    if (episodes.isEmpty) return;
-
-    final current = _selectedEpisode ?? _pendingEpisode;
-    final currentTitle = current != null
-        ? _sections[current.$1].episodes[current.$2].title
-        : null;
-    final matchedIdx = currentTitle == null
-        ? -1
-        : episodes.indexWhere((e) => e.title == currentTitle);
-    unawaited(
-      _run(_PlaybackOp.episode(sectionIndex, matchedIdx >= 0 ? matchedIdx : 0)),
-    );
-  }
-
   Future<void> _run(_PlaybackOp op, {bool allowsVerification = true}) async {
     if (_hasLeft) return;
     final id = ++_operationID;
@@ -186,10 +166,7 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
     } else {
       final ep = _sections[op.section].episodes[op.item];
       _playerController.stop();
-      setState(() {
-        _selectedEpisode = null;
-        _pendingEpisode = (op.section, op.item);
-      });
+      _activeEpisode.value = (op: op, pending: true);
       _playerController.showStatus('正在解析：${ep.title}…', loading: true);
     }
 
@@ -268,11 +245,8 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
             final cookies = hasCookieHeader
                 ? const <SourceStoredCookie>[]
                 : widget.session.store.cookies(url: stream.url);
-            setState(() {
-              _selectedEpisode = (op.section, op.item);
-              _pendingEpisode = null;
-            });
             final rewritten = URLRewriteCenter.rewrite(stream.url);
+            _activeEpisode.value = (op: op, pending: false);
             await _playerController.play(
               url: rewritten,
               headers: headers,
@@ -299,8 +273,10 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
       );
       _showFailure(_failureCode(error));
     } finally {
-      if (mounted && id == _operationID && _pendingEpisode != null) {
-        setState(() => _pendingEpisode = null);
+      if (mounted &&
+          id == _operationID &&
+          _activeEpisode.value?.pending == true) {
+        _activeEpisode.value = null;
       }
     }
   }
@@ -391,14 +367,6 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
     final bgColor = CupertinoColors.systemGroupedBackground.resolveFrom(
       context,
     );
-    final labelColor = CupertinoColors.label.resolveFrom(context);
-    final accentColor = CupertinoColors.systemBlue.resolveFrom(context);
-    final cellBg = CupertinoColors.secondarySystemGroupedBackground.resolveFrom(
-      context,
-    );
-    final selectedBg = CupertinoColors.tertiarySystemGroupedBackground
-        .resolveFrom(context);
-    final separatorColor = CupertinoColors.separator.resolveFrom(context);
     final media = MediaQuery.of(context);
     final topInset = media.padding.top + _appBarToolbarHeight;
     final availableSafeHeight =
@@ -453,101 +421,15 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
                   ),
                 ),
 
-                // Scrollable line headers + wrapping episode chips.
-                Expanded(
-                  child: ListView.builder(
-                    controller: _scrollController,
-                    physics: const AlwaysScrollableScrollPhysics(
-                      parent: BouncingScrollPhysics(),
+                if (_sections.isNotEmpty)
+                  Expanded(
+                    child: _EpisodeList(
+                      key: ObjectKey(_sections),
+                      sections: _sections,
+                      activeEpisode: _activeEpisode,
+                      onPlay: (op) => unawaited(_run(op)),
                     ),
-                    padding: EdgeInsets.fromLTRB(
-                      14,
-                      6,
-                      14,
-                      media.padding.bottom + 20,
-                    ),
-                    itemCount: _sections.length,
-                    itemBuilder: (context, sectionIndex) {
-                      final section = _sections[sectionIndex];
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => _playLine(sectionIndex),
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(minHeight: 48),
-                              child: Row(
-                                children: <Widget>[
-                                  Icon(
-                                    CupertinoIcons.play_circle,
-                                    size: 20,
-                                    color: accentColor,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      section.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 16.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: labelColor,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                          Wrap(
-                            alignment: WrapAlignment.start,
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: <Widget>[
-                              for (
-                                var epIdx = 0;
-                                epIdx < section.episodes.length;
-                                epIdx++
-                              )
-                                _EpisodeChip(
-                                  title: section.episodes[epIdx].title,
-                                  isSelected:
-                                      _selectedEpisode ==
-                                          (sectionIndex, epIdx) ||
-                                      _pendingEpisode == (sectionIndex, epIdx),
-                                  isPending:
-                                      _pendingEpisode == (sectionIndex, epIdx),
-                                  backgroundColor:
-                                      (_selectedEpisode ==
-                                              (sectionIndex, epIdx) ||
-                                          _pendingEpisode ==
-                                              (sectionIndex, epIdx))
-                                      ? selectedBg
-                                      : cellBg,
-                                  borderColor:
-                                      (_selectedEpisode ==
-                                              (sectionIndex, epIdx) ||
-                                          _pendingEpisode ==
-                                              (sectionIndex, epIdx))
-                                      ? accentColor
-                                      : separatorColor,
-                                  textColor: labelColor,
-                                  onTap: () => unawaited(
-                                    _run(
-                                      _PlaybackOp.episode(sectionIndex, epIdx),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                      );
-                    },
                   ),
-                ),
               ],
             ),
           ),
@@ -557,59 +439,287 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
   }
 }
 
-class _EpisodeChip extends StatelessWidget {
-  final String title;
-  final bool isSelected;
-  final bool isPending;
-  final Color backgroundColor;
-  final Color borderColor;
-  final Color textColor;
-  final VoidCallback onTap;
+/// Browsing a group never changes the catalog indices used by playback or retry.
+class _EpisodeList extends StatefulWidget {
+  final List<_EpisodeSection> sections;
+  final ValueListenable<_ActiveEpisode?> activeEpisode;
+  final ValueChanged<_PlaybackOp> onPlay;
 
-  const _EpisodeChip({
-    required this.title,
-    required this.isSelected,
-    required this.isPending,
-    required this.backgroundColor,
-    required this.borderColor,
-    required this.textColor,
-    required this.onTap,
+  const _EpisodeList({
+    super.key,
+    required this.sections,
+    required this.activeEpisode,
+    required this.onPlay,
+  });
+
+  @override
+  State<_EpisodeList> createState() => _EpisodeListState();
+}
+
+class _EpisodeListState extends State<_EpisodeList> {
+  final _scrollController = ScrollController(keepScrollOffset: false);
+  int _displayedSection = 0;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _displaySection(int index) {
+    if (!mounted || index == _displayedSection) return;
+    setState(() => _displayedSection = index);
+    _scrollController.jumpTo(0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final section = _displayedSection;
+    final episodes = widget.sections[section].episodes;
+    final padding = MediaQuery.paddingOf(context);
+    return CustomScrollView(
+      controller: _scrollController,
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: BouncingScrollPhysics(),
+      ),
+      slivers: [
+        SliverToBoxAdapter(
+          child: GlassGroupedSection(
+            surfaceStyle: GlassSurfaceStyle.solid,
+            margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+            children: [
+              _LineMenu(
+                sections: widget.sections,
+                selected: section,
+                onSelected: _displaySection,
+              ),
+            ],
+          ),
+        ),
+        SliverGlassGroupedSection.builder(
+          key: ValueKey(section),
+          surfaceStyle: GlassSurfaceStyle.solid,
+          margin: EdgeInsets.fromLTRB(16, 10, 16, padding.bottom + 20),
+          header: Semantics(header: true, child: const Text('选择集数')),
+          itemCount: episodes.length,
+          itemBuilder: (context, index) {
+            final title = episodes[index].title;
+            void play() => widget.onPlay(_PlaybackOp.episode(section, index));
+
+            // Reuse idle rows when another episode changes state.
+            return ValueListenableBuilder<_ActiveEpisode?>(
+              valueListenable: widget.activeEpisode,
+              child: _EpisodeRow(title: title, onTap: play),
+              builder: (context, active, idleRow) {
+                if (active == null ||
+                    active.op.section != section ||
+                    active.op.item != index) {
+                  return idleRow!;
+                }
+                return _EpisodeRow(title: title, active: active, onTap: play);
+              },
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _LineMenu extends StatelessWidget {
+  final List<_EpisodeSection> sections;
+  final int selected;
+  final ValueChanged<int> onSelected;
+
+  const _LineMenu({
+    required this.sections,
+    required this.selected,
+    required this.onSelected,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: isSelected,
-      label: title,
-      value: isPending ? '正在解析' : (isSelected ? '当前播放' : null),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 56, minHeight: 44),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: borderColor, width: 1),
+    final accent = CupertinoColors.systemBlue.resolveFrom(context);
+    final title = sections[selected].title;
+    return LayoutBuilder(
+      builder: (context, constraints) => GlassMenu(
+        menuSemanticLabel: '选择线路',
+        menuWidth: constraints.maxWidth,
+        autoAdjustToScreen: true,
+        menuPadding: const EdgeInsets.all(12),
+        items: [
+          for (final (index, section) in sections.indexed)
+            GlassMenuItem(
+              key: ValueKey(index),
+              title: section.title,
+              maxLines: 2,
+              semanticsSelected: index == selected,
+              trailing: index == selected
+                  ? Icon(CupertinoIcons.checkmark, size: 16, color: accent)
+                  : null,
+              onTap: () => onSelected(index),
             ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: Center(
-                widthFactor: 1.0,
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 14.5, color: textColor),
-                ),
-              ),
+        ],
+        triggerBuilder: (context, toggleMenu) => GlassListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 12,
+          ),
+          title: Semantics(
+            label: '选择线路',
+            value: title,
+            hint: '显示可选线路和分组',
+            excludeSemantics: true,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 28),
+              child: _LineLabels(title: title),
             ),
+          ),
+          trailing: Icon(
+            CupertinoIcons.chevron_up_chevron_down,
+            color: accent,
+            size: 16,
+          ),
+          onTap: toggleMenu,
+        ),
+      ),
+    );
+  }
+}
+
+class _LineLabels extends StatelessWidget {
+  final String title;
+
+  const _LineLabels({required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    final scaledSize = MediaQuery.textScalerOf(context).scale(17);
+    final prompt = Text(
+      '选择线路',
+      style: TextStyle(
+        fontSize: 17,
+        fontWeight: FontWeight.w600,
+        color: CupertinoColors.label.resolveFrom(context),
+      ),
+    );
+    final style = TextStyle(
+      fontSize: 17,
+      fontWeight: FontWeight.w400,
+      color: CupertinoColors.systemBlue.resolveFrom(context),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stacked =
+            scaledSize >= 23 || constraints.maxWidth < scaledSize * 10;
+        final value = LayoutBuilder(
+          builder: (context, bounds) => Text(
+            _abbreviate(context, style, bounds.maxWidth),
+            style: style,
+            textAlign: stacked ? TextAlign.start : TextAlign.end,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        );
+        if (stacked) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: 4,
+            children: [prompt, value],
+          );
+        }
+        return Row(
+          spacing: 12,
+          children: [
+            prompt,
+            Expanded(child: value),
+          ],
+        );
+      },
+    );
+  }
+
+  // Keep both the line prefix and the group suffix when two lines are too short.
+  String _abbreviate(BuildContext context, TextStyle style, double width) {
+    final textStyle = DefaultTextStyle.of(context).style.merge(style);
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+      maxLines: 2,
+      ellipsis: '…',
+    );
+    bool fits(String text) {
+      painter.text = TextSpan(text: text, style: textStyle);
+      painter.layout(maxWidth: width);
+      return !painter.didExceedMaxLines;
+    }
+
+    try {
+      if (fits(title)) return title;
+      final chars = title.characters.toList();
+      var low = 0;
+      var high = chars.length;
+      var result = '…';
+      while (low + 1 < high) {
+        final keep = (low + high) ~/ 2;
+        final prefix = chars.take((keep + 1) ~/ 2).join();
+        final suffix = chars.skip(chars.length - keep ~/ 2).join();
+        final candidate = '$prefix…$suffix';
+        if (fits(candidate)) {
+          result = candidate;
+          low = keep;
+        } else {
+          high = keep;
+        }
+      }
+      return result;
+    } finally {
+      painter.dispose();
+    }
+  }
+}
+
+class _EpisodeRow extends StatelessWidget {
+  final String title;
+  final _ActiveEpisode? active;
+  final VoidCallback onTap;
+
+  const _EpisodeRow({required this.title, this.active, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = active?.pending == true;
+    final playing = active?.pending == false;
+    final accent = CupertinoColors.systemBlue.resolveFrom(context);
+    return GlassListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      title: Semantics(
+        selected: active != null,
+        value: pending ? '正在解析' : (playing ? '当前播放' : null),
+        hint: '在上方播放器播放此集',
+        child: Text(
+          title,
+          style: TextStyle(
+            fontSize: 17,
+            fontWeight: playing ? FontWeight.w600 : FontWeight.w400,
+            color: active != null
+                ? accent
+                : CupertinoColors.label.resolveFrom(context),
           ),
         ),
       ),
+      trailing: pending
+          ? CupertinoActivityIndicator(color: accent)
+          : Icon(
+              playing ? CupertinoIcons.waveform : CupertinoIcons.play_circle,
+              size: 20,
+              color: playing
+                  ? accent
+                  : CupertinoColors.secondaryLabel.resolveFrom(context),
+            ),
+      onTap: onTap,
     );
   }
 }
