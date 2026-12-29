@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart' show Material, MaterialType;
@@ -41,7 +42,9 @@ class SettingsImportExportActions {
 class SettingsPage extends StatefulWidget {
   final LogFileStore? logStore;
   final AppUpdateClient? updateClient;
-  final AppUpdatePreferences updatePreferences;
+  final AppUpdatePreferences? _updatePreferences;
+  AppUpdatePreferences get updatePreferences =>
+      _updatePreferences ?? AppUpdatePreferences.shared;
   final Future<bool> Function(Uri)? onOpenExternalURL;
   final SettingsImportExportActions? importExportActions;
   final SettingsMiscActions? miscActions;
@@ -53,7 +56,7 @@ class SettingsPage extends StatefulWidget {
     super.key,
     this.logStore,
     this.updateClient,
-    this.updatePreferences = AppUpdatePreferences.shared,
+    this._updatePreferences,
     this.onOpenExternalURL,
     this.importExportActions,
     this.miscActions,
@@ -84,10 +87,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   InstalledAppVersion? _installedVersion;
   bool _isCheckingUpdate = false;
-  bool? _autoCheckEnabled;
-  bool _isSavingAutoCheck = false;
-  bool? _moduleCheckEnabled;
-  bool _isSavingModuleCheck = false;
   bool _isLoggingEnabled = true;
   int _retentionHours = LogRetentionPolicy.defaultAgeHours;
   int _loggingToggleGeneration = 0;
@@ -100,8 +99,6 @@ class _SettingsPageState extends State<SettingsPage> {
     _attachLogStore(widget.logStore ?? LogFileStore.shared);
     _syncLogState();
     unawaited(_loadInstalledVersion());
-    unawaited(_loadAutoCheckPreference());
-    unawaited(_loadModuleCheckPreference());
   }
 
   @override
@@ -116,14 +113,6 @@ class _SettingsPageState extends State<SettingsPage> {
       _detachLogStore();
       _attachLogStore(nextStore);
       _syncLogState();
-    }
-    if (oldWidget.updatePreferences != widget.updatePreferences) {
-      _autoCheckEnabled = null;
-      _isSavingAutoCheck = false;
-      _moduleCheckEnabled = null;
-      _isSavingModuleCheck = false;
-      unawaited(_loadAutoCheckPreference());
-      unawaited(_loadModuleCheckPreference());
     }
   }
 
@@ -242,105 +231,32 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _loadAutoCheckPreference() async {
-    final preferences = widget.updatePreferences;
-    var enabled = true;
-    try {
-      enabled = await preferences.isAutoCheckEnabled;
-    } catch (error) {
-      _logger.w('Cannot read auto-check preference', error: error);
-    }
-    if (mounted && preferences == widget.updatePreferences) {
-      setState(() => _autoCheckEnabled = enabled);
-    }
-  }
-
-  Future<void> _setAutoCheckEnabled(bool enabled) async {
-    if (_isSavingAutoCheck || _autoCheckEnabled == enabled) return;
-    final preferences = widget.updatePreferences;
-    final previous = _autoCheckEnabled;
-    setState(() {
-      _autoCheckEnabled = enabled;
-      _isSavingAutoCheck = true;
-    });
-    try {
-      await preferences.setAutoCheckEnabled(enabled);
-      _logger.i(
-        'Automatic update check ${enabled ? 'enabled' : 'disabled'} from Settings',
-      );
-    } catch (error) {
-      _logger.w('Cannot save auto-check preference', error: error);
-      if (!mounted || preferences != widget.updatePreferences) return;
-      setState(() => _autoCheckEnabled = previous);
-      await AppUpdateAlert.simple(
-        context,
-        title: '操作失败',
-        message: '无法保存自动检查更新设置，请稍后重试。',
-      );
-    } finally {
-      if (mounted && preferences == widget.updatePreferences) {
-        setState(() => _isSavingAutoCheck = false);
-      }
-    }
-  }
-
-  Future<void> _loadModuleCheckPreference() async {
-    final preferences = widget.updatePreferences;
-    var enabled = true;
-    try {
-      enabled = await preferences.isModuleCheckEnabled;
-    } catch (error) {
-      _logger.w('Cannot read module-check preference', error: error);
-    }
-    if (mounted && preferences == widget.updatePreferences) {
-      setState(() => _moduleCheckEnabled = enabled);
-    }
-  }
-
-  Future<void> _setModuleCheckEnabled(bool enabled) async {
-    if (_isSavingModuleCheck || _moduleCheckEnabled == enabled) return;
-    final preferences = widget.updatePreferences;
-    final previous = _moduleCheckEnabled;
-    setState(() {
-      _moduleCheckEnabled = enabled;
-      _isSavingModuleCheck = true;
-    });
-    try {
-      await preferences.setModuleCheckEnabled(enabled);
-      _logger.i(
-        'Module update check ${enabled ? 'enabled' : 'disabled'} from Settings',
-      );
-    } catch (error) {
-      _logger.w('Cannot save module-check preference', error: error);
-      if (!mounted || preferences != widget.updatePreferences) return;
-      setState(() => _moduleCheckEnabled = previous);
-      await AppUpdateAlert.simple(
-        context,
-        title: '操作失败',
-        message: '无法保存检查模块更新设置，请稍后重试。',
-      );
-    } finally {
-      if (mounted && preferences == widget.updatePreferences) {
-        setState(() => _isSavingModuleCheck = false);
-      }
-    }
-  }
-
   Widget _updateSwitch({
-    required bool? value,
-    required bool saving,
+    required ValueListenable<bool> value,
     required String hint,
-    required ValueChanged<bool> onChanged,
+    required Future<void> Function(bool) save,
+    required String failureMessage,
   }) {
-    // Mount the switch at its saved position without animating a default value.
-    if (value == null) return const SizedBox(width: 63, height: 28);
-
-    // Disabling GlassSwitch during a write cancels the release animation.
-    return IgnorePointer(
-      ignoring: saving,
-      child: Semantics(
-        hint: hint,
-        child: GlassSwitch(value: value, onChanged: onChanged),
+    final preferences = widget.updatePreferences;
+    return Semantics(
+      hint: hint,
+      child: ValueListenableBuilder<bool>(
+        valueListenable: value,
+        builder: (_, enabled, _) => GlassSwitch(
+          value: enabled,
+          onChanged: (next) async {
+            try {
+              await save(next);
+            } catch (_) {
+              if (!mounted || preferences != widget.updatePreferences) return;
+              await AppUpdateAlert.simple(
+                context,
+                title: '操作失败',
+                message: failureMessage,
+              );
+            }
+          },
+        ),
       ),
     );
   }
@@ -662,10 +578,10 @@ class _SettingsPageState extends State<SettingsPage> {
                     title: const Text('自动检查更新'),
                     titleStyle: rowTitle,
                     trailing: _updateSwitch(
-                      value: _autoCheckEnabled,
-                      saving: _isSavingAutoCheck,
+                      value: widget.updatePreferences.autoCheckEnabled,
                       hint: '开启后每次启动检查一次应用更新',
-                      onChanged: _setAutoCheckEnabled,
+                      save: widget.updatePreferences.setAutoCheckEnabled,
+                      failureMessage: '无法保存自动检查更新设置，请稍后重试。',
                     ),
                   ),
                   GlassListTile(
@@ -673,10 +589,10 @@ class _SettingsPageState extends State<SettingsPage> {
                     title: const Text('检查模块更新'),
                     titleStyle: rowTitle,
                     trailing: _updateSwitch(
-                      value: _moduleCheckEnabled,
-                      saving: _isSavingModuleCheck,
+                      value: widget.updatePreferences.moduleCheckEnabled,
                       hint: '开启后每次启动检查最多五个搜索源的更新和新增推荐模块',
-                      onChanged: _setModuleCheckEnabled,
+                      save: widget.updatePreferences.setModuleCheckEnabled,
+                      failureMessage: '无法保存检查模块更新设置，请稍后重试。',
                     ),
                   ),
                 ],

@@ -40,7 +40,13 @@ void main() {
       final store = LogFileStore(directory: tempDir);
       addTearDown(store.dispose);
 
-      await tester.pumpWidget(_wrapTestApp(SettingsPage(logStore: store)));
+      final preferences = AppUpdatePreferences();
+      await preferences.prepare();
+      await tester.pumpWidget(
+        _wrapTestApp(
+          SettingsPage(logStore: store, updatePreferences: preferences),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('关于应用'), findsOneWidget);
@@ -55,14 +61,14 @@ void main() {
       expect(tester.widget<GlassSwitch>(toggle).value, isTrue);
       await tester.tap(toggle);
       await tester.pumpAndSettle();
-      expect(await AppUpdatePreferences.shared.isAutoCheckEnabled, isFalse);
-      expect(await AppUpdatePreferences.shared.isModuleCheckEnabled, isTrue);
+      expect(await preferences.isAutoCheckEnabled, isFalse);
+      expect(await preferences.isModuleCheckEnabled, isTrue);
       final moduleToggle = _switchFor('检查模块更新');
       expect(tester.widget<GlassSwitch>(moduleToggle).value, isTrue);
       await tester.tap(moduleToggle);
       await tester.pumpAndSettle();
-      expect(await AppUpdatePreferences.shared.isModuleCheckEnabled, isFalse);
-      expect(await AppUpdatePreferences.shared.isAutoCheckEnabled, isFalse);
+      expect(await preferences.isModuleCheckEnabled, isFalse);
+      expect(await preferences.isAutoCheckEnabled, isFalse);
       expect(find.text('日志'), findsOneWidget);
       expect(find.text('启用日志'), findsOneWidget);
       expect(find.text('查看日志'), findsOneWidget);
@@ -71,44 +77,61 @@ void main() {
   );
 
   testWidgets(
-    'update switches mount at the saved value and stay enabled while saving',
+    'update switches accept repeated taps and keep pending values across tabs',
     (tester) async {
       final store = LogFileStore(directory: tempDir);
       addTearDown(store.dispose);
-      final preferences = _PendingUpdatePreferences();
-      await tester.pumpWidget(
-        _wrapTestApp(
-          SettingsPage(logStore: store, updatePreferences: preferences),
-        ),
+      final storage = _PendingStorage();
+      final preferences = AppUpdatePreferences(preferences: storage);
+      Widget settings() => _wrapTestApp(
+        SettingsPage(logStore: store, updatePreferences: preferences),
       );
-
+      await tester.pumpWidget(settings());
       final toggles = [_switchFor('自动检查更新'), _switchFor('检查模块更新')];
-      for (final toggle in toggles) {
-        expect(toggle, findsNothing);
-      }
-      preferences.read.complete(false);
-      await tester.pumpAndSettle();
-
       for (final toggle in toggles) {
         expect(tester.widget<GlassSwitch>(toggle).value, isFalse);
         final state = tester.state(toggle);
-        await tester.tap(toggle);
-        await tester.pump();
-        expect(tester.state(toggle), same(state));
-        expect(tester.widget<GlassSwitch>(toggle).value, isTrue);
-        expect(tester.widget<GlassSwitch>(toggle).onChanged, isNotNull);
-        expect(toggle.hitTestable(), findsNothing);
+        for (final expected in [true, false, true]) {
+          await tester.tap(toggle);
+          await tester.pump();
+          expect(tester.state(toggle), same(state));
+          expect(tester.widget<GlassSwitch>(toggle).value, expected);
+          expect(tester.widget<GlassSwitch>(toggle).onChanged, isNotNull);
+        }
       }
-      preferences.write.complete();
-      await tester.pumpAndSettle();
+      expect(storage.writes, [true]);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(settings());
       for (final toggle in toggles) {
-        expect(toggle.hitTestable(), findsOneWidget);
+        expect(tester.widget<GlassSwitch>(toggle).value, isTrue);
+      }
+      storage.firstWrite.complete(false);
+      await tester.pumpAndSettle();
+      expect(storage.writes, [true, false, true, true, false, true]);
+      expect(find.text('操作失败'), findsNothing);
+      for (final toggle in toggles) {
+        expect(tester.widget<GlassSwitch>(toggle).value, isTrue);
       }
     },
   );
 
+  test(
+    'a failed save restores the stored value and later writes proceed',
+    () async {
+      final storage = _PendingStorage();
+      final preferences = AppUpdatePreferences(preferences: storage);
+      final write = preferences.setModuleCheckEnabled(true);
+      expect(preferences.moduleCheckEnabled.value, isTrue);
+      storage.firstWrite.complete(false);
+      await expectLater(write, throwsStateError);
+      expect(preferences.moduleCheckEnabled.value, isFalse);
+      await preferences.setModuleCheckEnabled(true);
+      expect(preferences.moduleCheckEnabled.value, isTrue);
+    },
+  );
+
   test('launch checks default on and persist independently', () async {
-    const preferences = AppUpdatePreferences.shared;
+    final preferences = AppUpdatePreferences();
     expect(await preferences.isAutoCheckEnabled, isTrue);
     expect(await preferences.isModuleCheckEnabled, isTrue);
 
@@ -118,8 +141,10 @@ void main() {
 
     await preferences.setAutoCheckEnabled(false);
     await preferences.setModuleCheckEnabled(true);
-    expect(await preferences.isModuleCheckEnabled, isTrue);
-    expect(await preferences.isAutoCheckEnabled, isFalse);
+    final reloaded = AppUpdatePreferences();
+    await reloaded.prepare();
+    expect(reloaded.moduleCheckEnabled.value, isTrue);
+    expect(reloaded.autoCheckEnabled.value, isFalse);
   });
 
   testWidgets('manual check disables repeat taps and opens the confirmed URL', (
@@ -294,21 +319,21 @@ Finder _switchFor(String title) => find.descendant(
   matching: find.byType(GlassSwitch),
 );
 
-class _PendingUpdatePreferences extends AppUpdatePreferences {
-  final read = Completer<bool>();
-  final write = Completer<void>();
+class _PendingStorage extends Fake implements SharedPreferences {
+  final firstWrite = Completer<bool>();
+  final writes = <bool>[];
 
   @override
-  Future<bool> get isAutoCheckEnabled => read.future;
+  Object? get(String key) => false;
 
   @override
-  Future<bool> get isModuleCheckEnabled => read.future;
+  Future<bool> setBool(String key, bool value) {
+    writes.add(value);
+    return writes.length == 1 ? firstWrite.future : Future.value(true);
+  }
 
   @override
-  Future<void> setAutoCheckEnabled(bool enabled) => write.future;
-
-  @override
-  Future<void> setModuleCheckEnabled(bool enabled) => write.future;
+  Future<void> reload() async {}
 }
 
 class _PendingUpdateClient extends AppUpdateClient {

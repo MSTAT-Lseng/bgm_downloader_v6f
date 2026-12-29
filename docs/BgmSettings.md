@@ -51,7 +51,8 @@ The Logs group controls logging, the log viewer, export, and retention in hours.
   `checkForUpdate(currentVersion, currentBuild)` → `AppUpdateCheckResult`.
 - `InstalledAppVersion.read()` gets `versionName` and `versionCode` from the installed
   APK through `getInstalledAppVersion` on `m20.bgm.downloader.v5/app_info`.
-- `AppUpdatePreferences.shared` exposes `isAutoCheckEnabled`, `setAutoCheckEnabled(...)`, `isModuleCheckEnabled`, and `setModuleCheckEnabled(...)`.
+- `main()` awaits `AppUpdatePreferences.shared.prepare()` before `runApp()` so both switches start at their saved positions. Prepare injected stores before displaying Settings as well.
+- `SettingsPage` listens to `autoCheckEnabled` and `moduleCheckEnabled`. Each tap updates the shared value immediately. Writes run in order, and only a failure of the latest change for that switch restores the last saved value.
 - `AppUpdateAutoChecker(client, onOpenExternalURL, preferences)` provides `checkOnLaunch(context)`.
 
 ## Integration

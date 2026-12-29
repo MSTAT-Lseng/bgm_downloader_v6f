@@ -19,8 +19,8 @@ class AppUpdateAutoChecker {
   AppUpdateAutoChecker({
     required this.client,
     required this.onOpenExternalURL,
-    this.preferences = AppUpdatePreferences.shared,
-  });
+    AppUpdatePreferences? preferences,
+  }) : preferences = preferences ?? AppUpdatePreferences.shared;
 
   /// Called once by the root shell. Only a newer release needs user attention.
   Future<void> checkOnLaunch(BuildContext context) async {

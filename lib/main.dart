@@ -8,11 +8,13 @@ import 'app/BgmApp.dart';
 import 'app/SystemProxy.dart';
 import 'modules/BgmCore/BgmCore.dart';
 import 'modules/BgmLogger/BgmLogger.dart';
+import 'modules/BgmSettings/BgmSettings.dart';
 import 'modules/BgmURLRewrite/BgmURLRewrite.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await BgmLogger.prepareStorage();
+  await AppUpdatePreferences.shared.prepare();
   await URLRewriteStore.shared.prepare();
   URLRewriteCenter.install(URLRewriteStore.shared);
   await SystemProxyManager.install();
