@@ -91,3 +91,4 @@ Adding a dependency outside this list requires explicit user approval.
 
 - Allowed by default: syntax/file-format checks (e.g. `dart format --output=none --set-exit-if-changed`, `flutter analyze`, `python -m json.tool`).
 - Not allowed without explicit user approval: `flutter run`, `flutter build`, running tests, or any device/emulator action.
+- Note for Antigravity (other agents may disregard this): Running commands such as `dart format` or `flutter analyze` inside the sandbox may cause the process to hang, resulting in a lack of output for an extended period. Please execute these operations outside the sandbox.

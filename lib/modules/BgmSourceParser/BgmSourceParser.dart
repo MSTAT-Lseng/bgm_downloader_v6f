@@ -6,6 +6,7 @@ export 'src/SourceCookieVerificationPage.dart';
 export 'src/SourceHTMLBridge.dart';
 export 'src/SourceHTMLBridgeProtocol.dart';
 export 'src/SourceHTTPClient.dart';
+export 'src/SourceHeadlessWebView.dart';
 export 'src/SourceJSRuntime.dart';
 export 'src/SourceManifest.dart';
 export 'src/SourceModels.dart';

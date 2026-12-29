@@ -376,8 +376,8 @@ class SourceModuleStore {
     return records;
   });
 
-  /// Returns the number of persistent key-value items and non-expired cookies
-  /// stored for [packageName].
+  /// Returns the number of persistent key-value items, non-expired cookies,
+  /// and whether headless WebView authorization is recorded for [packageName].
   Future<SourceStorageUsageSummary> storageUsage(String packageName) async {
     if (await sourceForPackageName(packageName) == null) {
       throw SourceModuleError.sourceNotFound(packageName);
@@ -387,14 +387,17 @@ class SourceModuleStore {
       return SourceStorageUsageSummary(
         keyCount: store.keys().length,
         cookieCount: store.cookies().length,
+        hasHeadlessWebViewAuthorization:
+            store.headlessWebViewAuthorization() !=
+            SourceHeadlessWebViewAuthorization.notDetermined,
       );
     } on SourceParserError catch (error) {
       throw SourceModuleError.parserError(error);
     }
   }
 
-  /// Clears all saved key-value entries and cookies for [packageName] while
-  /// keeping the module installed.
+  /// Clears all saved key-value entries, cookies, and headless WebView
+  /// authorization for [packageName] while keeping the module installed.
   Future<void> clearPersistentData(String packageName) async {
     if (await sourceForPackageName(packageName) == null) {
       throw SourceModuleError.sourceNotFound(packageName);
@@ -403,8 +406,9 @@ class SourceModuleStore {
       final store = await storageRegistry.storeForPackageName(packageName);
       await store.clearValues();
       await store.clearCookies();
+      await store.resetHeadlessWebViewAuthorization();
       BgmSourceModule.logger.i(
-        "Cleared persistent storage and cookies for source '$packageName'",
+        "Cleared persistent storage, cookies, and headless WebView authorization for source '$packageName'",
       );
     } on SourceParserError catch (error) {
       throw SourceModuleError.parserError(error);

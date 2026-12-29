@@ -2,16 +2,17 @@
 
 > 中文版文档请参阅：[SOURCE_MODULE_DEVELOPER_GUIDE.zh-CN.md](SOURCE_MODULE_DEVELOPER_GUIDE.zh-CN.md)
 
-This guide covers everything needed to design, code, sign, test, and package a Search Source Module (`.zip`) for **BgmDownloader** (`BgmSourceParser` v1.0.0).
+This guide covers everything needed to design, code, sign, test, and package a Search Source Module (`.zip`) for **BgmDownloader** (`BgmSourceParser` v1.0.1).
 
 ---
 
-> **Android / Flutter port note.** The backend parser (`BgmSourceParser`) and non-UI
-> source management (`BgmSourceModule`) run on QuickJS (`flutter_js`) with Dart's `html`
-> package instead of `JavaScriptCore` + `SwiftSoup`. For runtime detection and differences
-> from iOS (CSS selector gaps, Element methods, QuickJS quirks, HTTP header casing, and
-> charset coverage), see [SOURCE_MODULE_FLUTTER_DIFFERENCES.md](SOURCE_MODULE_FLUTTER_DIFFERENCES.md).
-> The in-app WebView package is still undecided (see [ARCHITECTURE.md](ARCHITECTURE.md)).
+> **Android / Flutter port note.** The backend parser (`BgmSourceParser`) and source
+> management (`BgmSourceModule`) run on QuickJS (`flutter_js`), Dart's `html` package,
+> and `flutter_inappwebview` (for in-app WebView fallback, cookie verification, and
+> headless WebView execution) instead of `JavaScriptCore` + `SwiftSoup` + `WKWebView`.
+> For runtime detection and differences from iOS (CSS selector gaps, Element methods,
+> QuickJS quirks, HTTP header casing, charset coverage, and headless WebView behavior),
+> see [SOURCE_MODULE_FLUTTER_DIFFERENCES.md](SOURCE_MODULE_FLUTTER_DIFFERENCES.md).
 
 ---
 
@@ -44,6 +45,7 @@ This guide covers everything needed to design, code, sign, test, and package a S
    - [`require()` — Multi-File JavaScript Modules](#58-require--multi-file-javascript-modules)
    - [`bgm` — Engine Control Signals](#59-bgm--engine-control-signals)
    - [`console` — Diagnostic Logging](#510-console--diagnostic-logging)
+   - [Headless Browser (WebView) Support (v1.0.1)](#511-headless-browser-webview-support-v101)
 6. [Complete End-to-End Examples](#6-complete-end-to-end-examples)
    - [Example A: Browser-Jump Search Source (No JS)](#61-example-a-browser-jump-search-source-no-js)
    - [Example B: Full Native 3-Stage Source with Play Lines, Groups & Follow-Up API](#62-example-b-full-native-3-stage-source-with-play-lines-groups--follow-up-api)
@@ -130,7 +132,7 @@ my-source.zip
 | `packageName` | `String` | **Yes** | Unique reverse-DNS identifier (like Android package name / Apple Bundle ID). Must match `^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_-]*)+$`. Used to isolate persistent storage and verify updates. | `"com.example.animesource"` |
 | `versionName` | `String` | **Yes** | Human-readable module version string. | `"1.2.0"` |
 | `versionCode` | `Int` | **Yes** | Positive integer (`>= 1`) monotonically incremented on every release. Updates require `new.versionCode > old.versionCode`. | `3` |
-| `compatibleParserVersion` | `String` | **Yes** | SemVer range specifying compatible `BgmSourceParser` versions (current parser is `1.0.0`). | `"^1.0.0"` |
+| `compatibleParserVersion` | `String` | **Yes** | SemVer range specifying compatible `BgmSourceParser` versions (current parser is `1.0.1`). | `"^1.0.1"` |
 | `description` | `String` | No | Brief introduction to the search source (defaults to `""`). | `"高清番剧搜索源"` |
 | `developer` | `String` | **Yes** | Developer or maintainer name. | `"Alice"` |
 | `signature` | `String` or `Map` | No (Recommended) | Publisher signature info used to verify integrity and prevent update hijacking. Supports Ed25519 (`"ed25519:<base64PublicKey>"`) or publisher token string. See [Section 7](#7-signing-update-verification--packaging). | `"ed25519:MCowBQ..."` |
@@ -493,7 +495,7 @@ env.packageName    // "com.example.animesource"
 env.sourceName     // "示例动漫源"
 env.versionName    // "1.2.0"
 env.versionCode    // 3
-env.parserVersion  // "1.0.0"
+env.parserVersion  // "1.0.1"
 env.runtime        // "flutter" on Flutter/Android; undefined on iOS
 env.htmlEngine     // "dart-html" on Flutter/Android; undefined on iOS
 env.userAgent      // Effective User-Agent for the current feature call
@@ -683,6 +685,9 @@ const { extractPlayerConfig } = require("./utils/decryptPlayer"); // `.js` suffi
 ### 5.9 `bgm` — Engine Control Signals
 
 - `bgm.manifest`: Shortcut to `env.manifest`.
+- `bgm.stage`: Current native parsing stage (`"search"`, `"episodes"`, `"video"`, or `null` inside custom extensions).
+- `bgm.headless`: Frozen helper exposing `stages` (`{ SEARCH, EPISODES, VIDEO }`), `contracts` (standard callback contracts keyed by stage), and `contractFor(stage)`.
+- `bgm.requestHeadlessWebView(options)`: Requests permission to hand off the current native stage (`search`, `episodes`, or `video`) to an offscreen headless WebView (see [Section 5.11](#511-headless-browser-webview-support-v101)).
 - `bgm.requireCookieVerification(reason?)`: Immediately aborts the current script execution and tells the host app to present the Cookie Verification WebView (requires `features.search.cookieVerification` to be configured in `manifest.yaml`).
 - `bgm.invalidateCookiesAndRequireVerification(reason?)`: Clears expired/banned cookies from the module's persistent cookie jar and immediately triggers WebView cookie verification. Useful when a site's WAF invalidates a session mid-browsing!
 - `bgm.failSearch(message)`: Immediately stops `parseSearch` and surfaces `message` directly to the user in the source search list (without exposing raw JS stack traces).
@@ -706,6 +711,78 @@ Logs are automatically saved to the application's log store. After triggering th
 No host configuration is required. `SourceJSRuntimeConfiguration.onConsoleLog`, when supplied, additionally receives the original console method name (`log`, `debug`, `info`, `warn`, or `error`) and the formatted message without the host prefix. Uncaught script loading or invocation errors are also saved at error level with available source, line, and stack details; these runtime failures do not trigger the console callback.
 
 The viewer shows a snapshot captured when opened. After producing additional logs, return to Settings and reopen 查看日志 to load the latest entries.
+
+---
+
+### 5.11 Headless Browser (WebView) Support (v1.0.1)
+
+Native JavaScript in **all three core stages** (`parseSearch`, `parseEpisodes`, and `parseVideo`) may request execution inside an offscreen headless WebView. Calling `bgm.requestHeadlessWebView` from custom extension features or with a mismatched `stage` throws an error.
+
+#### First-Time User Authorization (Per Module)
+- On a module's **first** headless WebView call, the app presents a confirmation dialog showing the module name (`“<sourceName>”想使用“浏览器”`).
+- **Allow**: Persisted per `packageName`; subsequent calls proceed without prompting again.
+- **Deny**: Persisted per `packageName`; subsequent calls are permanently denied without prompting again.
+- Clearing persistent data (Source Detail → 清空持久化数据与 Cookie) or uninstalling the module resets the saved decision. Calling `storage.clear()` or `cookies.clear()` from JavaScript **cannot** clear or alter authorization.
+
+#### Request Parameters (`bgm.requestHeadlessWebView(options)`)
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `stage` | `String` | **Yes** | Must match `bgm.stage` (`"search"`, `"episodes"`, or `"video"`). |
+| `script` | `String` | One of `script` / `scriptPath` | Inline JavaScript executed inside the headless WebView. |
+| `scriptPath` | `String` | One of `script` / `scriptPath` | Relative `.js` path inside the `.zip` archive (resolved from the entry script directory, then archive root). |
+| `contract` | `Object` | Recommended | Explicit callback contract from `bgm.headless.contractFor(stage)` (validated for matching `stage` and `resultType`). |
+| `url` | `String` | No | Target `http(s)` URL override (defaults to the current stage's request URL). |
+| `method` / `headers` / `body` | Various | No | Optional request overrides (defaults inherit the current stage request). Note Android `POST` header caveat in [SOURCE_MODULE_FLUTTER_DIFFERENCES.md](SOURCE_MODULE_FLUTTER_DIFFERENCES.md). |
+| `html` | `String` | No | Optional HTML string loaded directly with `url` as base URL. |
+| `userAgent` | `String` | No | Optional `User-Agent` override. |
+| `injectionTime` | `String` | No | `"documentStart"` or `"documentEnd"` (default). |
+| `forMainFrameOnly` | `Boolean` | No | Defaults to **`false`** so the script runs inside nested `<iframe>`s as well as the main frame. |
+| `timeout` | `Number` | No | Timeout in seconds (default `30`, clamped to `1...120`). |
+| `args` | `Any` | No | JSON-serializable arguments passed to WebView as `window.__bgmParser.args`. |
+| `onDenied` | `Function` | No | Optional callback invoked synchronously when authorization is not approved. |
+
+#### Execution Control
+- **When approved**: The parser launches the headless WebView (pre-seeded with the module's cookies, syncing cookies back on completion) and **immediately stops executing the original JavaScript** (subsequent statements and side-effecting bridges are blocked even if wrapped in `try/catch`).
+- **When denied / unavailable**: No WebView is started; `bgm.requestHeadlessWebView` invokes `options.onDenied(result)` (if provided) and returns `{ approved: false, status: "denied" | "unavailable", stage }` so the original JS continues its own fallback logic.
+
+#### Parser-to-WebView Callback Interface (`window.__bgmParser`)
+Injected at `documentStart` into the main frame and **every nested `<iframe>`** (also aliased to `window.bgmParser` if undefined):
+- `window.__bgmParser.version` (`"1.0.1"`), `stage`, `isMainFrame`, `frameUrl`, `args`, `contract`
+- `window.__bgmParser.resolve(result)` — Generic result callback (decoded using the stage's parser schema).
+- `window.__bgmParser.resolveSearch(result)` — `SearchResult`: `[{ title, detailUrl }]`, `{ items: [...], message? }`, or `{ message }`.
+- `window.__bgmParser.resolveEpisodes(result)` — `EpisodeCatalog`: `{ lines }`, `{ groups }`, `{ episodes }`, or `[{ title, playPageUrl }]`.
+- `window.__bgmParser.resolveVideo(result)` — `VideoStream`: URL string or `{ url, headers? }`.
+- `window.__bgmParser.reject(errorOrMessage)` — Aborts the headless run with an error.
+- `window.__bgmParser.failSearch(message)` — Reports a custom user-facing search failure message.
+- `window.__bgmParser.requireCookieVerification(reason?)` / `invalidateCookiesAndRequireVerification(reason?)`.
+- `window.__bgmParser.log(level, ...args)` (plus automatic `console.*` forwarding to `BgmLogger`).
+- `window.__bgmParser.broadcastToFrames(data)` / `onFrameMessage(callback)` — Cross-frame `postMessage` helper for coordinating main frame and nested `<iframe>`s.
+
+```javascript
+function parseVideo(ctx) {
+  const res = bgm.requestHeadlessWebView({
+    stage: bgm.stage, // "video"
+    contract: bgm.headless.contractFor("video"),
+    args: { playPageUrl: ctx.playPageUrl },
+    script: `
+      if (!window.__bgmParser.isMainFrame) {
+        const video = document.querySelector('video[src], source[src]');
+        if (video) {
+          const src = video.getAttribute('src');
+          window.__bgmParser.resolveVideo({ url: src, headers: { Referer: window.__bgmParser.frameUrl } });
+        }
+      }
+    `
+  });
+
+  // Reached only when the user denied (or could not grant) headless WebView permission:
+  if (!res.approved) {
+    // Continue original static HTML / API fallback logic
+    return fallbackStaticParse(ctx);
+  }
+}
+```
 
 ---
 

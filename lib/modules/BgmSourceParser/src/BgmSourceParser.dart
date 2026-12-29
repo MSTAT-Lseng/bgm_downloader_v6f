@@ -7,7 +7,7 @@ import 'SourceVersionRange.dart';
 /// Namespace and version metadata for the search source parser engine.
 abstract final class BgmSourceParser {
   /// Current semantic version string of the parser engine.
-  static const String version = '1.0.0';
+  static const String version = '1.0.1';
 
   /// Persistent module logger shared with Settings log viewer.
   static final BgmLogger logger = BgmLogger.module('BgmSourceParser');
@@ -16,7 +16,7 @@ abstract final class BgmSourceParser {
   static const SourceSemanticVersion semanticVersion = SourceSemanticVersion(
     major: 1,
     minor: 0,
-    patch: 0,
+    patch: 1,
   );
 
   /// Default HTTP User-Agent used when neither a feature nor the module manifest specifies one.

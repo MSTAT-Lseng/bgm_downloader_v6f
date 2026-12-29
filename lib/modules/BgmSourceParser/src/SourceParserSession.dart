@@ -7,6 +7,7 @@ import 'BgmSourceParser.dart';
 import 'SourceHTMLBridge.dart';
 import 'SourceHTMLBridgeProtocol.dart';
 import 'SourceHTTPClient.dart';
+import 'SourceHeadlessWebView.dart';
 import 'SourceJSRuntime.dart';
 import 'SourceManifest.dart';
 import 'SourceModels.dart';
@@ -236,6 +237,8 @@ class SourceParserSession {
             case SourceJSCookieVerificationResult(:final reason):
               final text = _nonEmptyTrimmed(reason);
               if (text != null) return text;
+            case SourceJSHeadlessWebViewResult():
+              break;
           }
         }
       } catch (_) {
@@ -294,6 +297,10 @@ class SourceParserSession {
       functionName: searchConfig.function,
       argument: ctx,
       effectiveUserAgent: ua,
+      stageContext: SourceJSStageContext(
+        stage: SourceHeadlessWebViewStage.search,
+        defaultAction: action,
+      ),
     );
 
     switch (execution) {
@@ -313,6 +320,66 @@ class SourceParserSession {
           reason: SourceSearchFailureReason.error,
           message: message,
         );
+
+      case SourceJSHeadlessWebViewResult(:final request):
+        final output = await _executeHeadlessWebView(request);
+        switch (output) {
+          case SourceHeadlessWebViewCookieVerificationOutput(:final reason):
+            if (searchConfig.cookieVerification != null) {
+              return SourceSearchOutcome.requiresCookieVerification(
+                makeCookieChallenge(reason: reason),
+              );
+            }
+            throw const SourceParserError.cookieVerificationNotConfigured();
+
+          case SourceHeadlessWebViewSearchFailedOutput(:final message):
+            BgmSourceParser.logger.w(
+              '[$packageName] Search headless WebView reported failure: $message',
+            );
+            return SourceSearchOutcome.failure(
+              reason: SourceSearchFailureReason.error,
+              message: message,
+            );
+
+          case SourceHeadlessWebViewResolvedOutput(
+            :final value,
+            :final finalURL,
+          ):
+            final fnLabel = '${searchConfig.function}[headlessWebView]';
+            final (items, customMessage) = decodeSearchResult(
+              value,
+              baseURL: finalURL,
+              functionName: fnLabel,
+            );
+            if (items != null) {
+              if (items.isEmpty && customMessage != null) {
+                BgmSourceParser.logger.i(
+                  '[$packageName] Headless WebView search returned 0 results with custom message',
+                );
+                return SourceSearchOutcome.failure(
+                  reason: SourceSearchFailureReason.empty,
+                  message: customMessage,
+                );
+              }
+              BgmSourceParser.logger.i(
+                '[$packageName] Headless WebView search completed: ${items.length} results',
+              );
+              return SourceSearchOutcome.results(items);
+            }
+            if (customMessage != null) {
+              BgmSourceParser.logger.w(
+                '[$packageName] Headless WebView search returned failure message: $customMessage',
+              );
+              return SourceSearchOutcome.failure(
+                reason: SourceSearchFailureReason.error,
+                message: customMessage,
+              );
+            }
+            throw SourceParserError.invalidScriptOutput(
+              function: fnLabel,
+              message: 'Expected an array of search items, { items: [...], message? }, or { message }.',
+            );
+        }
 
       case SourceJSValueResult(:final value):
         final (items, customMessage) = decodeSearchResult(
@@ -397,6 +464,10 @@ class SourceParserSession {
       functionName: episodesConfig.function,
       argument: ctx,
       effectiveUserAgent: ua,
+      stageContext: SourceJSStageContext(
+        stage: SourceHeadlessWebViewStage.episodes,
+        defaultAction: fallbackAction,
+      ),
     );
 
     switch (execution) {
@@ -410,6 +481,41 @@ class SourceParserSession {
           function: episodesConfig.function,
           message: message,
         );
+
+      case SourceJSHeadlessWebViewResult(:final request):
+        final output = await _executeHeadlessWebView(request);
+        switch (output) {
+          case SourceHeadlessWebViewCookieVerificationOutput(:final reason):
+            return SourceEpisodesOutcome.requiresCookieVerification(
+              makeCookieChallenge(reason: reason),
+            );
+
+          case SourceHeadlessWebViewSearchFailedOutput(:final message):
+            throw SourceParserError.headlessWebViewExecutionFailed(
+              stage: SourceHeadlessWebViewStage.episodes,
+              message: message,
+            );
+
+          case SourceHeadlessWebViewResolvedOutput(
+            :final value,
+            :final finalURL,
+          ):
+            final catalog = decodeEpisodeCatalog(
+              value,
+              baseURL: finalURL,
+              functionName: '${episodesConfig.function}[headlessWebView]',
+            );
+            final episodeCount = catalog.lines.fold<int>(
+              0,
+              (total, line) =>
+                  total +
+                  line.groups.fold<int>(0, (s, g) => s + g.episodes.length),
+            );
+            BgmSourceParser.logger.i(
+              '[$packageName] Headless WebView fetched episodes: ${catalog.lines.length} lines, $episodeCount episodes',
+            );
+            return SourceEpisodesOutcome.catalog(catalog);
+        }
 
       case SourceJSValueResult(:final value):
         final catalog = decodeEpisodeCatalog(
@@ -475,6 +581,10 @@ class SourceParserSession {
       functionName: videoConfig.function,
       argument: ctx,
       effectiveUserAgent: ua,
+      stageContext: SourceJSStageContext(
+        stage: SourceHeadlessWebViewStage.video,
+        defaultAction: fallbackAction,
+      ),
     );
 
     switch (execution) {
@@ -488,6 +598,35 @@ class SourceParserSession {
           function: videoConfig.function,
           message: message,
         );
+
+      case SourceJSHeadlessWebViewResult(:final request):
+        final output = await _executeHeadlessWebView(request);
+        switch (output) {
+          case SourceHeadlessWebViewCookieVerificationOutput(:final reason):
+            return SourceVideoOutcome.requiresCookieVerification(
+              makeCookieChallenge(reason: reason),
+            );
+
+          case SourceHeadlessWebViewSearchFailedOutput(:final message):
+            throw SourceParserError.headlessWebViewExecutionFailed(
+              stage: SourceHeadlessWebViewStage.video,
+              message: message,
+            );
+
+          case SourceHeadlessWebViewResolvedOutput(
+            :final value,
+            :final finalURL,
+          ):
+            final stream = decodeVideoStream(
+              value,
+              baseURL: finalURL,
+              functionName: '${videoConfig.function}[headlessWebView]',
+            );
+            BgmSourceParser.logger.i(
+              '[$packageName] Headless WebView resolved video stream: ${stream.url}',
+            );
+            return SourceVideoOutcome.stream(stream);
+        }
 
       case SourceJSValueResult(:final value):
         final stream = decodeVideoStream(
@@ -530,12 +669,26 @@ class SourceParserSession {
           function: ext.function,
           message: message,
         );
+      case SourceJSHeadlessWebViewResult():
+        throw SourceParserError.scriptExecutionFailed(
+          function: ext.function,
+          message: "Headless WebView is only available in native 'search', 'episodes', and 'video' stages.",
+        );
       case SourceJSValueResult(:final value):
         return value;
     }
   }
 
-  // MARK: - Private HTTP & Context Builders
+  // MARK: - Private HTTP, Headless WebView & Context Builders
+
+  Future<SourceHeadlessWebViewOutput> _executeHeadlessWebView(
+    SourceHeadlessWebViewRequest request,
+  ) {
+    final SourceHeadlessWebViewExecutor executor =
+        runtimeConfiguration.headlessWebViewExecutor ??
+        const InAppSourceHeadlessWebViewExecutor();
+    return executor.execute(request, store: store);
+  }
 
   String _effectiveUserAgent(String? featureOverride) =>
       featureOverride ??
@@ -996,6 +1149,8 @@ class SourceParserSession {
       SourceParserErrorKind.cookieVerificationNotConfigured =>
         'COOKIE_UNCONFIGURED',
       SourceParserErrorKind.storageFailure => 'STORAGE_ERROR',
+      SourceParserErrorKind.headlessWebViewExecutionFailed => 'HEADLESS_ERROR',
+      SourceParserErrorKind.headlessWebViewTimedOut => 'HEADLESS_TIMEOUT',
       _ => 'PARSER_ERROR',
     };
   }

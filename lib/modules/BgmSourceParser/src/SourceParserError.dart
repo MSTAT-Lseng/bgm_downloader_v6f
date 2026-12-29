@@ -1,6 +1,8 @@
 // BgmSourceParser
 // Localized error types for unpacking, validating, or executing source modules.
 
+import 'SourceHeadlessWebView.dart';
+
 /// Discriminant for [SourceParserError].
 enum SourceParserErrorKind {
   invalidZipArchive,
@@ -21,6 +23,8 @@ enum SourceParserErrorKind {
   invalidScriptOutput,
   featureNotConfigured,
   cookieVerificationNotConfigured,
+  headlessWebViewExecutionFailed,
+  headlessWebViewTimedOut,
 }
 
 /// Errors produced while unpacking, validating, or executing a search source module.
@@ -32,6 +36,8 @@ class SourceParserError implements Exception {
   final String? function;
   final String? requiredRange;
   final String? currentVersion;
+  final SourceHeadlessWebViewStage? stage;
+  final int? seconds;
 
   const SourceParserError._(
     this.kind, {
@@ -41,6 +47,8 @@ class SourceParserError implements Exception {
     this.function,
     this.requiredRange,
     this.currentVersion,
+    this.stage,
+    this.seconds,
   });
 
   factory SourceParserError.invalidZipArchive(String detail) =>
@@ -150,6 +158,24 @@ class SourceParserError implements Exception {
   const factory SourceParserError.cookieVerificationNotConfigured() =
       _CookieVerificationNotConfiguredError;
 
+  factory SourceParserError.headlessWebViewExecutionFailed({
+    required SourceHeadlessWebViewStage stage,
+    required String message,
+  }) => SourceParserError._(
+    SourceParserErrorKind.headlessWebViewExecutionFailed,
+    stage: stage,
+    detail: message,
+  );
+
+  factory SourceParserError.headlessWebViewTimedOut({
+    required SourceHeadlessWebViewStage stage,
+    required int seconds,
+  }) => SourceParserError._(
+    SourceParserErrorKind.headlessWebViewTimedOut,
+    stage: stage,
+    seconds: seconds,
+  );
+
   /// Localized Chinese description for UI display.
   String get errorDescription => switch (kind) {
     SourceParserErrorKind.invalidZipArchive => '无效的搜索源压缩包：$detail',
@@ -177,6 +203,10 @@ class SourceParserError implements Exception {
     SourceParserErrorKind.featureNotConfigured => '搜索源未配置功能：$detail',
     SourceParserErrorKind.cookieVerificationNotConfigured =>
       '搜索源未配置 Cookie 验证信息。',
+    SourceParserErrorKind.headlessWebViewExecutionFailed =>
+      '搜索源无头浏览器（${stage?.displayName ?? ''}）执行失败：$detail',
+    SourceParserErrorKind.headlessWebViewTimedOut =>
+      '搜索源无头浏览器（${stage?.displayName ?? ''}）执行超时（${seconds ?? 0} 秒）。',
   };
 
   @override
@@ -192,7 +222,9 @@ class SourceParserError implements Exception {
         other.limit == limit &&
         other.function == function &&
         other.requiredRange == requiredRange &&
-        other.currentVersion == currentVersion;
+        other.currentVersion == currentVersion &&
+        other.stage == stage &&
+        other.seconds == seconds;
   }
 
   @override
@@ -204,6 +236,8 @@ class SourceParserError implements Exception {
     function,
     requiredRange,
     currentVersion,
+    stage,
+    seconds,
   );
 }
 

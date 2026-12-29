@@ -104,10 +104,45 @@ void main() {
         final reordered = await store.moveSource(from: 1, to: 0);
         expect(reordered.first.packageName, 'com.example.beta');
 
-        // Uninstall removes entry and storage.
+        // Verify headless WebView authorization usage summary & cleanup
+        final alphaStore = await storageRegistry.storeForPackageName(
+          'com.example.alpha',
+        );
+        await alphaStore.setHeadlessWebViewAuthorization(
+          SourceHeadlessWebViewAuthorization.denied,
+        );
+        final usageAuthOnly = await store.storageUsage('com.example.alpha');
+        expect(usageAuthOnly.keyCount, 0);
+        expect(usageAuthOnly.cookieCount, 0);
+        expect(usageAuthOnly.hasHeadlessWebViewAuthorization, isTrue);
+        expect(usageAuthOnly.isEmpty, isFalse);
+        expect(usageAuthOnly.displayText, '无已存数据');
+
+        await store.clearPersistentData('com.example.alpha');
+        final usageAfterClear = await store.storageUsage('com.example.alpha');
+        expect(usageAfterClear.isEmpty, isTrue);
+        expect(
+          alphaStore.headlessWebViewAuthorization(),
+          SourceHeadlessWebViewAuthorization.notDetermined,
+        );
+
+        await alphaStore.setValue(const SourceIntValue(42), 'temp');
+        await alphaStore.setHeadlessWebViewAuthorization(
+          SourceHeadlessWebViewAuthorization.allowed,
+        );
+
+        // Uninstall removes entry, storage, and headless WebView authorization.
         expect(await store.uninstall('com.example.alpha'), isTrue);
         expect(await store.uninstall('com.example.alpha'), isFalse);
         expect(await store.listSources(), hasLength(1));
+        final freshAlphaStore = await storageRegistry.storeForPackageName(
+          'com.example.alpha',
+        );
+        expect(freshAlphaStore.keys(), isEmpty);
+        expect(
+          freshAlphaStore.headlessWebViewAuthorization(),
+          SourceHeadlessWebViewAuthorization.notDetermined,
+        );
       },
     );
   });

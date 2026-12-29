@@ -10,16 +10,22 @@ import 'package:flutter_localizations/flutter_localizations.dart'
 import 'package:cupertino_ui/cupertino_ui.dart' as cupertino_ui;
 import 'package:material_ui/material_ui.dart';
 
+import '../modules/BgmSourceParser/BgmSourceParser.dart';
 import 'MainTabShell.dart';
 
 class BgmApp extends StatelessWidget {
+  static final GlobalKey<NavigatorState> navigatorKey =
+      GlobalKey<NavigatorState>();
+
   const BgmApp({super.key});
 
   @override
   Widget build(BuildContext context) {
+    SourceHeadlessWebViewHost.navigatorKey = navigatorKey;
     // themeMode defaults to ThemeMode.system, but without an explicit darkTheme
     // MaterialApp keeps using the light theme even when the system is dark.
     return MaterialApp(
+      navigatorKey: navigatorKey,
       title: '番剧下载',
       theme: ThemeData.light(),
       darkTheme: ThemeData.dark(),

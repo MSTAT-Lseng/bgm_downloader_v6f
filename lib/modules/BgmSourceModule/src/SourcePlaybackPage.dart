@@ -367,6 +367,9 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
         SourceParserErrorKind.cookieVerificationNotConfigured =>
           'COOKIE_UNCONFIGURED',
         SourceParserErrorKind.storageFailure => 'STORAGE_ERROR',
+        SourceParserErrorKind.headlessWebViewExecutionFailed =>
+          'HEADLESS_ERROR',
+        SourceParserErrorKind.headlessWebViewTimedOut => 'HEADLESS_TIMEOUT',
         _ => 'PARSER_ERROR',
       };
     }

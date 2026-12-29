@@ -39,8 +39,8 @@ None currently.
 ## Structure
 
 - `lib/modules/BgmSourceParser/BgmSourceParser.dart` — module barrel file.
-- `lib/modules/BgmSourceParser/src/BgmSourceParser.dart` — parser version (`1.0.0`) and default `User-Agent`.
-- `lib/modules/BgmSourceParser/src/SourceParserError.dart` — localized error enum (Chinese UI descriptions).
+- `lib/modules/BgmSourceParser/src/BgmSourceParser.dart` — parser version (`1.0.1`) and default `User-Agent`.
+- `lib/modules/BgmSourceParser/src/SourceParserError.dart` — localized error enum (Chinese UI descriptions), including headless WebView execution/timeout errors.
 - `lib/modules/BgmSourceParser/src/SourceValue.dart` — dynamic value tree for YAML, storage, and script bridging.
 - `lib/modules/BgmSourceParser/src/SourceVersionRange.dart` — semantic version and SemVer range evaluator (`^`, `~`, `>=`, `<`, `-`, `x`, `||`).
 - `lib/modules/BgmSourceParser/src/SourceYAMLParser.dart` — manifest YAML parsing on top of the `yaml` package.
@@ -49,10 +49,11 @@ None currently.
 - `lib/modules/BgmSourceParser/src/SourceWebViewScript.dart` — multi-file WebView user script models (`SourceWebViewFallbackStage`, `SourceWebViewScriptInjectionTime`, `SourceWebViewUserScriptConfig`, `SourceWebViewUserScript`) with wildcard URL matching and isolated IIFE wrapping.
 - `lib/modules/BgmSourceParser/src/SourceModels.dart` — `SourcePackage`, WebView fallback descriptors, and search/episode/video outcome models.
 - `lib/modules/BgmSourceParser/src/SourceSignatureVerifier.dart` — cryptographic integrity & update identity verifier (pending an approved crypto dependency).
-- `lib/modules/BgmSourceParser/src/SourcePersistentStore.dart` — per-`packageName` key-value & cookie store (`SourceStorageRegistry`).
+- `lib/modules/BgmSourceParser/src/SourcePersistentStore.dart` — per-`packageName` key-value, cookie, and headless WebView authorization store (`SourceStorageRegistry`).
+- `lib/modules/BgmSourceParser/src/SourceHeadlessWebView.dart` — headless WebView contracts (`SourceHeadlessWebViewContract`), serialized first-time `GlassDialog` authorization coordinator (`SourceHeadlessWebViewHost.navigatorKey`), and serialized `InAppSourceHeadlessWebViewExecutor` (`HeadlessInAppWebView` with nested `<iframe>` support and Android cookie snapshot/seed/sync-back/restore).
 - `lib/modules/BgmSourceParser/src/SourceHTTPClient.dart` — `SourceHTTPTransport`, `dio`-backed client, and charset decoder (`UTF-8`, `GBK`/`GB18030`, `Big5`, `Shift_JIS`, `EUC-JP`).
 - `lib/modules/BgmSourceParser/src/SourceHTMLBridgeProtocol.dart` / `SourceHTMLBridge.dart` — DOM handle bridge on top of the `html` package.
-- `lib/modules/BgmSourceParser/src/SourceJSRuntime.dart` — script sandbox (`html`, `http`, `storage`, `cookies`, `codec`, `url`, `require`, `bgm`, `console`); blocked on the engine decision.
+- `lib/modules/BgmSourceParser/src/SourceJSRuntime.dart` — QuickJS (`flutter_js`) + `Mailbox` sandbox (`html`, `http`, `storage`, `cookies`, `codec`, `url`, `require`, `bgm`, `console`), including `bgm.requestHeadlessWebView(...)`, `bgm.headless`, and `bgm.stage`.
 - `lib/modules/BgmSourceParser/src/SourceParserSession.dart` — main session orchestrating `search`, `fetchEpisodes`, `resolveVideo`, and `executeExtension`.
 - `lib/modules/BgmSourceParser/src/SourceCookieVerificationPage.dart` — interactive cookie verification UI.
 - `test/modules/BgmSourceParser/` — placeholder tests.
@@ -83,6 +84,7 @@ None currently.
 
 - Progressive fallback validation: `features.search` (with `request`) is required for all modules; `features.episodes` and `features.video` (as well as `supportsNativeSearch`, `supportsNativeEpisodes`, and `supportsNativeVideo`) are optional and default to `false`, falling back to the in-app WebView when omitted or disabled.
 - Modules may declare one or more standalone `.js` files under `webView.scripts` (separate from the parser entry `script.js`) with `injectionTime` (`documentStart` / `documentEnd`), `forMainFrameOnly`, optional `stages` (`search`, `episodes`, `video`), and URL `match` / `exclude` wildcards for ad-blocking and page beautification in the in-app WebView. All packaged `.js` files are covered by signature verification.
+- Headless WebView (v1.0.1): Native `search`, `episodes`, and `video` scripts may call `bgm.requestHeadlessWebView(...)` with the triggering stage, script content (inline `script` or archive `scriptPath`), and explicit callback contract (`bgm.headless.contractFor(stage)`). On first invocation per `packageName`, the parser prompts the user once via `GlassDialog` (`SourceHeadlessWebViewHost.navigatorKey`; allow = persisted allow; deny = persisted permanent denial; clearing persistent data or uninstalling resets the decision; JS `storage.clear()` / `cookies.clear()` cannot modify it). When approved, original JS execution terminates immediately (with side-effecting bridges gated even inside `try/catch`) and `InAppSourceHeadlessWebViewExecutor` runs the script inside `HeadlessInAppWebView` (serialized cookie snapshot/seed/sync-back/restore, `forMainFrameOnly: false` by default for nested `<iframe>`s) and receives results via `window.__bgmParser`. When not approved, the original JS is notified (`{ approved: false, status }` and optional `onDenied`) and continues its own fallback logic. See [SOURCE_MODULE_FLUTTER_DIFFERENCES.md](SOURCE_MODULE_FLUTTER_DIFFERENCES.md) for Android WebView differences.
 - The HTTP transport must not share a global cookie jar across modules.
 - Each script execution enforces a sub-request budget (`maxHTTPRequestsPerExecution`, default `25`) and runs off the UI thread.
 - Module scripts can call `console.log/debug/info/warn/error(...args)` from the entry script, feature functions, and CommonJS helpers. Messages are persisted through `BgmLogger` under `BgmSourceParser`, tagged with `[packageName][JS][functionName]`, and visible in Settings → 查看日志. The optional callback remains an additional observer of the original console level and formatted message.

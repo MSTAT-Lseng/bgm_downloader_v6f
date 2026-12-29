@@ -133,10 +133,27 @@ On Flutter/Android, scripts execute inside **QuickJS** via `flutter_js` (`0.8.7`
 
 ---
 
-## 6. Recommended Cross-Platform Patterns
+## 6. Headless WebView Differences (`flutter_inappwebview` vs `WKWebView`)
+
+The `bgm.requestHeadlessWebView(...)` API, authorization persistence rules, `bgm.stage` / `bgm.headless` helpers, and `window.__bgmParser` callback contract match iOS `BgmSourceParser` v1.0.1. Underlying Android WebView differences are summarized below.
+
+| Area | iOS (`WKWebView`) | Flutter / Android (`flutter_inappwebview` 6.1.5) |
+| --- | --- | --- |
+| Cookie & website data isolation | Each run uses an isolated `WKWebsiteDataStore.nonPersistent()` seeded with module cookies and synced back on completion. | `incognito: true` is **not** used because Android's `flutter_inappwebview` clears the process-wide `CookieManager` singleton. Instead, headless runs are **serialized**, existing cookies for the target and seeded origins are snapshotted, module cookies are seeded, resulting cookies are synced back on completion, and pre-existing cookies are restored afterwards. `localStorage` and `IndexedDB` remain shared with Android's WebView storage singleton. Third-party frame origins that never trigger a top-level load or `window.__bgmParser.resolve` callback are not automatically included in cookie sync-back. |
+| `POST` requests with custom headers | `WKWebView.load(URLRequest)` sends both `httpBody` and custom `headers`. | Android `WebView.postUrl()` **ignores custom HTTP headers** (`flutter_inappwebview_android` forwards `POST` requests directly to `postUrl`). `GET` requests include custom headers normally. |
+| `documentEnd` injection & nested `<iframe>`s | Native `WKUserScript` supports both `atDocumentStart` and `atDocumentEnd` across all frames (`forMainFrameOnly: false`). | On Android, `UserScriptInjectionTime.AT_DOCUMENT_END` only executes in the main frame (`onPageFinished`), and `AT_DOCUMENT_START` ignores `forMainFrameOnly`. Both bootstrap and module scripts are injected at `AT_DOCUMENT_START` with `forMainFrameOnly: false` and `allowedOriginRules: {'*'}`; the parser wrapper enforces `forMainFrameOnly` in JS and defers `documentEnd` execution via `DOMContentLoaded` (or runs immediately when `document.readyState !== 'loading'`). Requires WebView `DOCUMENT_START_SCRIPT` support. |
+| Native bridge transport | `window.webkit.messageHandlers.bgmHeadlessBridge.postMessage(...)`. | `window.flutter_inappwebview.callHandler('bgmHeadlessBridge', ...)` with fallback to `window.flutter_inappwebview._callHandler(...)` (including `window.top` fallback for nested/cross-origin frames). |
+| JavaScript dialogs (`alert` / `confirm` / `prompt`) | Ignored because `WKUIDelegate` is not implementing alert panels. | Explicitly intercepted (`handledByClient: true`, `CANCEL` for confirm/prompt) so headless runs never stall waiting for user input. |
+| Default authorization prompt presenter | UIKit `UIAlertController` presented on the topmost `UIViewController`. | `GlassDialog` presented via `SourceHeadlessWebViewHost.navigatorKey` (`BgmApp.navigatorKey` using `navState.overlay.context`). Returns `"unavailable"` (without persisting) if no overlay context is mounted. |
+
+---
+
+## 7. Recommended Cross-Platform Patterns
 
 1. **Prefer standard CSS selectors** (`tag`, `.class`, `#id`, `>`, `+`, `~`, `[attr=val]`) and do filtering, indexing, and text matching in JS rather than using jsoup extensions.
 2. **Always use `res.header("name")`** for case-insensitive header reads instead of `res.headers["Name"]`.
 3. **Avoid `Intl` and `setTimeout`**, and normalize non-ISO date strings manually before passing them to `Date.parse`.
 4. **Branch on `env.runtime === "flutter"`** only when a genuine platform workaround is required (for example, handling block-element spacing or `Big5` byte decoding via `res.bodyBase64`).
 5. **Keep module scripts synchronous** — use `http.get` / `http.post` / `http.request` directly without `async`/`await`.
+6. **For headless WebView `POST` with custom headers**, prefer fetching the HTML/data via `http.post(...)` first and passing `html` + `url`, or issue the `POST` via `fetch()` inside the headless WebView script.
+7. **Always guard headless WebView scripts with `window.__bgmParser.isMainFrame`** when targeting nested `<iframe>`s, and use `window.__bgmParser.resolve*` from the frame that holds the result so cookie sync-back captures that frame's URL.

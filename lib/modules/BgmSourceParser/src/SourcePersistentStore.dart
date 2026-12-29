@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+import 'SourceHeadlessWebView.dart';
 import 'SourceParserError.dart';
 import 'SourceValue.dart';
 
@@ -269,6 +270,7 @@ class SourcePersistentStore {
 
   Map<String, SourceValue> _values;
   List<SourceStoredCookie> _cookies;
+  SourceHeadlessWebViewAuthorization _headlessWebViewAuthorization;
   Future<void> _writeQueue = Future.value();
 
   SourcePersistentStore._({
@@ -276,6 +278,7 @@ class SourcePersistentStore {
     required this.file,
     required this._values,
     required this._cookies,
+    required this._headlessWebViewAuthorization,
   });
 
   /// Loads or initializes a [SourcePersistentStore] backed by [file].
@@ -283,12 +286,13 @@ class SourcePersistentStore {
     required String packageName,
     required File file,
   }) async {
-    final (values, cookies) = await _loadPayload(file);
+    final (values, cookies, headlessAuth) = await _loadPayload(file);
     return SourcePersistentStore._(
       packageName: packageName,
       file: file,
       values: values,
       cookies: cookies,
+      headlessWebViewAuthorization: headlessAuth,
     );
   }
 
@@ -412,10 +416,33 @@ class SourcePersistentStore {
     return _persist();
   }
 
-  /// Clears both key-value entries and cookies and removes the backing file.
+  // MARK: - Headless WebView Authorization API
+
+  /// Returns the persisted per-module authorization state for invoking the headless WebView.
+  SourceHeadlessWebViewAuthorization headlessWebViewAuthorization() =>
+      _headlessWebViewAuthorization;
+
+  /// Persists the user's headless WebView authorization decision for this module.
+  Future<void> setHeadlessWebViewAuthorization(
+    SourceHeadlessWebViewAuthorization authorization,
+  ) {
+    _headlessWebViewAuthorization = authorization;
+    return _persist();
+  }
+
+  /// Resets the persisted headless WebView authorization decision back to
+  /// [SourceHeadlessWebViewAuthorization.notDetermined].
+  Future<void> resetHeadlessWebViewAuthorization() =>
+      setHeadlessWebViewAuthorization(
+        SourceHeadlessWebViewAuthorization.notDetermined,
+      );
+
+  /// Clears key-value entries, cookies, and headless WebView authorization and removes the backing file.
   Future<void> eraseAllFromDisk() {
     _values = {};
     _cookies = [];
+    _headlessWebViewAuthorization =
+        SourceHeadlessWebViewAuthorization.notDetermined;
     return _enqueueWrite(() async {
       if (await file.exists()) {
         try {
@@ -429,10 +456,20 @@ class SourcePersistentStore {
 
   // MARK: - Disk I/O
 
-  static Future<(Map<String, SourceValue>, List<SourceStoredCookie>)>
+  static Future<
+    (
+      Map<String, SourceValue>,
+      List<SourceStoredCookie>,
+      SourceHeadlessWebViewAuthorization,
+    )
+  >
   _loadPayload(File file) async {
     if (!await file.exists()) {
-      return (<String, SourceValue>{}, <SourceStoredCookie>[]);
+      return (
+        <String, SourceValue>{},
+        <SourceStoredCookie>[],
+        SourceHeadlessWebViewAuthorization.notDetermined,
+      );
     }
     final String content;
     try {
@@ -466,7 +503,13 @@ class SourcePersistentStore {
           }
         }
       }
-      return (values, cookies);
+      final rawHeadlessAuth = decoded['headlessWebViewAuthorization'];
+      final headlessAuth =
+          (rawHeadlessAuth is String
+              ? SourceHeadlessWebViewAuthorization.fromRaw(rawHeadlessAuth)
+              : null) ??
+          SourceHeadlessWebViewAuthorization.notDetermined;
+      return (values, cookies, headlessAuth);
     } catch (error) {
       throw SourceParserError.storageFailure(
         "Corrupted storage file '${file.uri.pathSegments.last}': $error",
@@ -478,6 +521,9 @@ class SourcePersistentStore {
     final sortedValueKeys = _values.keys.toList()..sort();
     final payload = <String, Object?>{
       'cookies': _cookies.map((c) => c.toJson()).toList(growable: false),
+      if (_headlessWebViewAuthorization !=
+          SourceHeadlessWebViewAuthorization.notDetermined)
+        'headlessWebViewAuthorization': _headlessWebViewAuthorization.rawValue,
       'values': {
         for (final k in sortedValueKeys) k: _values[k]!.toJSONObject(),
       },

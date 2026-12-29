@@ -57,3 +57,5 @@ app.*.map.json
 /RELEASE_SIGNING.md
 
 .agents/
+
+android/.kotlin/sessions/

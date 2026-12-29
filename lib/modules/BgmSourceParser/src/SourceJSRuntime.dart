@@ -15,10 +15,13 @@ import 'BgmSourceParser.dart';
 import 'SourceHTMLBridge.dart';
 import 'SourceHTMLBridgeProtocol.dart';
 import 'SourceHTTPClient.dart';
+import 'SourceHeadlessWebView.dart';
+import 'SourceManifest.dart';
 import 'SourceModels.dart';
 import 'SourceParserError.dart';
 import 'SourcePersistentStore.dart';
 import 'SourceValue.dart';
+import 'SourceWebViewScript.dart';
 import 'SourceZipArchive.dart';
 
 /// Runtime limits and diagnostic callbacks for [SourceJSRuntime].
@@ -29,6 +32,17 @@ class SourceJSRuntimeConfiguration {
   /// Default timeout for `http.*` calls initiated by JavaScript.
   final Duration defaultRequestTimeout;
 
+  /// Default timeout for headless WebView executions requested by JavaScript.
+  final Duration defaultHeadlessWebViewTimeout;
+
+  /// Optional custom handler for presenting the per-module first-time headless WebView authorization prompt.
+  /// Defaults to a [GlassDialog] presented via [SourceHeadlessWebViewHost.navigatorKey] when `null`.
+  final SourceHeadlessWebViewAuthorizationHandler? headlessWebViewAuthorizer;
+
+  /// Optional custom headless WebView executor backend.
+  /// Defaults to [InAppSourceHeadlessWebViewExecutor] when `null`.
+  final SourceHeadlessWebViewExecutor? headlessWebViewExecutor;
+
   /// Optional observer for `console.log` / `debug` / `info` / `warn` / `error` messages.
   /// Messages are also persisted to `BgmLogger` without configuring this callback.
   final void Function(String level, String message)? onConsoleLog;
@@ -36,7 +50,21 @@ class SourceJSRuntimeConfiguration {
   const SourceJSRuntimeConfiguration({
     this.maxHTTPRequestsPerExecution = 25,
     this.defaultRequestTimeout = const Duration(seconds: 20),
+    this.defaultHeadlessWebViewTimeout = const Duration(seconds: 30),
+    this.headlessWebViewAuthorizer,
+    this.headlessWebViewExecutor,
     this.onConsoleLog,
+  });
+}
+
+/// Active native parsing stage context passed into [SourceJSRuntime] invocations.
+class SourceJSStageContext {
+  final SourceHeadlessWebViewStage stage;
+  final SourceBrowserNavigationAction defaultAction;
+
+  const SourceJSStageContext({
+    required this.stage,
+    required this.defaultAction,
   });
 }
 
@@ -51,6 +79,9 @@ sealed class SourceJSExecutionResult {
   }) = SourceJSCookieVerificationResult;
   const factory SourceJSExecutionResult.searchFailed(String message) =
       SourceJSSearchFailedResult;
+  const factory SourceJSExecutionResult.headlessWebViewRequested(
+    SourceHeadlessWebViewRequest request,
+  ) = SourceJSHeadlessWebViewResult;
 }
 
 final class SourceJSValueResult extends SourceJSExecutionResult {
@@ -68,6 +99,11 @@ final class SourceJSSearchFailedResult extends SourceJSExecutionResult {
   const SourceJSSearchFailedResult(this.message);
 }
 
+final class SourceJSHeadlessWebViewResult extends SourceJSExecutionResult {
+  final SourceHeadlessWebViewRequest request;
+  const SourceJSHeadlessWebViewResult(this.request);
+}
+
 /// Isolated `flutter_js` (QuickJS) execution engine for search source scripts.
 ///
 /// Each invocation runs in a dedicated worker [Isolate] with:
@@ -81,6 +117,7 @@ final class SourceJSSearchFailedResult extends SourceJSExecutionResult {
 /// - `console`: Persistent diagnostic logging visible in Settings
 /// - `bgm.requireCookieVerification(reason?)`: Mid-execution cookie challenge trigger
 /// - `bgm.failSearch(message)`: Mid-execution custom search failure message trigger
+/// - `bgm.requestHeadlessWebView(options)`: User-authorized headless WebView handoff (stops original JS when approved)
 ///
 /// Blocking semantics are preserved by routing remote ops (`http`, `storage`, `cookies`)
 /// through a `native_synchronization` [Mailbox] so the worker isolate blocks synchronously
@@ -105,12 +142,14 @@ class SourceJSRuntime {
     required String functionName,
     required SourceValue argument,
     required String effectiveUserAgent,
+    SourceJSStageContext? stageContext,
   }) async {
     try {
       final result = await _execute(
         functionName: functionName,
         argument: argument,
         effectiveUserAgent: effectiveUserAgent,
+        stageContext: stageContext,
         requireFunction: true,
       );
       if (result == null) {
@@ -142,6 +181,7 @@ class SourceJSRuntime {
         functionName: functionName,
         argument: argument,
         effectiveUserAgent: effectiveUserAgent,
+        stageContext: null,
         requireFunction: false,
       );
     } catch (error) {
@@ -156,6 +196,7 @@ class SourceJSRuntime {
     required String functionName,
     required SourceValue argument,
     required String effectiveUserAgent,
+    required SourceJSStageContext? stageContext,
     required bool requireFunction,
   }) async {
     final entrySource = package.entryScriptSource;
@@ -180,6 +221,21 @@ class SourceJSRuntime {
 
     final envJSON = envValue.toJSONString();
     final argJSON = argument.toJSONString();
+    final contractsValue = SourceValue.object({
+      SourceHeadlessWebViewStage.search.rawValue:
+          SourceHeadlessWebViewContract.standard(
+            SourceHeadlessWebViewStage.search,
+          ).toSourceValue(),
+      SourceHeadlessWebViewStage.episodes.rawValue:
+          SourceHeadlessWebViewContract.standard(
+            SourceHeadlessWebViewStage.episodes,
+          ).toSourceValue(),
+      SourceHeadlessWebViewStage.video.rawValue:
+          SourceHeadlessWebViewContract.standard(
+            SourceHeadlessWebViewStage.video,
+          ).toSourceValue(),
+    });
+    final headlessContractsJSON = contractsValue.toJSONString();
     final jsFiles = package.allPackagedJavaScriptFiles();
     final packageName = package.manifest.packageName;
 
@@ -190,6 +246,8 @@ class SourceJSRuntime {
     final exitPort = ReceivePort();
     final completer = Completer<SourceJSExecutionResult?>();
     var httpRequestCount = 0;
+    SourceHeadlessWebViewRequest? pendingHeadlessRequest;
+    SourceParserError? pendingFatalError;
 
     void reply(Map<String, Object?> envelope) {
       if (mailboxClosed) return;
@@ -239,6 +297,7 @@ class SourceJSRuntime {
           op: op,
           args: args,
           effectiveUserAgent: effectiveUserAgent,
+          stageContext: stageContext,
           onHTTPRequest: () {
             if (httpRequestCount >= configuration.maxHTTPRequestsPerExecution) {
               throw SourceParserError.httpRequestLimitExceeded(
@@ -246,6 +305,12 @@ class SourceJSRuntime {
               );
             }
             httpRequestCount += 1;
+          },
+          onHeadlessWebViewRequested: (request) {
+            pendingHeadlessRequest = request;
+          },
+          onFatalParserError: (error) {
+            pendingFatalError = error;
           },
         );
         reply(response);
@@ -256,6 +321,23 @@ class SourceJSRuntime {
         if (completer.isCompleted) return;
         final kind = rawMessage['kind'] as String? ?? '';
         switch (kind) {
+          case 'headlessWebView':
+            final headlessRequest = pendingHeadlessRequest;
+            if (headlessRequest == null) {
+              completeWithError(
+                SourceParserError.scriptExecutionFailed(
+                  function: functionName,
+                  message: 'Headless WebView handoff was signaled without a request.',
+                ),
+              );
+              return;
+            }
+            BgmSourceParser.logger.i(
+              "[$packageName] JS '$functionName' handed off execution to headless WebView (stage=${headlessRequest.stage.rawValue})",
+            );
+            completer.complete(
+              SourceJSExecutionResult.headlessWebViewRequested(headlessRequest),
+            );
           case 'cookieVerification':
             final reason = rawMessage['reason'] as String?;
             BgmSourceParser.logger.w(
@@ -299,6 +381,10 @@ class SourceJSRuntime {
       }
 
       if (type == 'error') {
+        if (pendingFatalError != null) {
+          completeWithError(pendingFatalError!);
+          return;
+        }
         final kind = rawMessage['errorKind'] as String? ?? 'script';
         final fn = rawMessage['function'] as String? ?? functionName;
         final message =
@@ -345,6 +431,8 @@ class SourceJSRuntime {
       requireFunction: requireFunction,
       argJSON: argJSON,
       envJSON: envJSON,
+      currentStage: stageContext?.stage.rawValue,
+      headlessContractsJSON: headlessContractsJSON,
       scriptPath: package.manifest.scriptPath,
       entrySource: entrySource,
       jsFiles: jsFiles,
@@ -385,7 +473,11 @@ class SourceJSRuntime {
     required String op,
     required List<Object?> args,
     required String effectiveUserAgent,
+    required SourceJSStageContext? stageContext,
     required void Function() onHTTPRequest,
+    required void Function(SourceHeadlessWebViewRequest request)
+    onHeadlessWebViewRequested,
+    required void Function(SourceParserError error) onFatalParserError,
   }) async {
     try {
       switch (op) {
@@ -394,6 +486,18 @@ class SourceJSRuntime {
             await store.clearCookies();
           } catch (_) {}
           return {'ok': true, 'value': null};
+
+        case 'bgm.requestHeadlessWebView':
+          final optionsJSON = args.isNotEmpty
+              ? (args[0] as String? ?? '{}')
+              : '{}';
+          return await _handleRequestHeadlessWebView(
+            optionsJSON: optionsJSON,
+            effectiveUserAgent: effectiveUserAgent,
+            stageContext: stageContext,
+            onApproved: onHeadlessWebViewRequested,
+            onFatalParserError: onFatalParserError,
+          );
 
         case 'storage.get':
           final key = args.isNotEmpty ? (args[0] as String? ?? '') : '';
@@ -512,6 +616,348 @@ class SourceJSRuntime {
         if (isStorage) 'fatal': 'storage',
       };
     }
+  }
+
+  Future<Map<String, Object?>> _handleRequestHeadlessWebView({
+    required String optionsJSON,
+    required String effectiveUserAgent,
+    required SourceJSStageContext? stageContext,
+    required void Function(SourceHeadlessWebViewRequest request) onApproved,
+    required void Function(SourceParserError error) onFatalParserError,
+  }) async {
+    Map<String, Object?> failWith(SourceParserError error) {
+      onFatalParserError(error);
+      return {
+        'ok': false,
+        'error': error.errorDescription,
+        'fatal': 'parserError',
+      };
+    }
+
+    if (stageContext == null) {
+      return failWith(
+        SourceParserError.invalidRequestConfiguration(
+          "Headless WebView is only available in native 'search', 'episodes', and 'video' stages.",
+        ),
+      );
+    }
+
+    final SourceValue parsed;
+    try {
+      parsed = SourceValue.fromJSONString(optionsJSON);
+    } catch (error) {
+      return failWith(
+        SourceParserError.invalidRequestConfiguration(
+          'bgm.requestHeadlessWebView options must be valid JSON: $error',
+        ),
+      );
+    }
+    final obj = parsed.objectValue;
+    if (obj == null) {
+      return failWith(
+        SourceParserError.invalidRequestConfiguration(
+          'bgm.requestHeadlessWebView expects an options object.',
+        ),
+      );
+    }
+
+    // 1. Validate triggering stage (required)
+    final rawStage = obj['stage']?.stringValue?.trim();
+    final requestedStage = rawStage == null
+        ? null
+        : SourceHeadlessWebViewStage.fromRaw(rawStage);
+    if (requestedStage == null) {
+      return failWith(
+        SourceParserError.invalidRequestConfiguration(
+          "bgm.requestHeadlessWebView requires 'stage' ('search', 'episodes', or 'video').",
+        ),
+      );
+    }
+    if (requestedStage != stageContext.stage) {
+      return failWith(
+        SourceParserError.invalidRequestConfiguration(
+          "Headless WebView stage mismatch: requested '${requestedStage.rawValue}' inside '${stageContext.stage.rawValue}' stage.",
+        ),
+      );
+    }
+
+    // 2. Validate script content (inline `script` OR archive `scriptPath`, required)
+    final inlineScript = obj['script']?.stringValue;
+    final hasInlineScript =
+        inlineScript != null && inlineScript.trim().isNotEmpty;
+    final rawScriptPath = obj['scriptPath']?.stringValue?.trim();
+    final hasScriptPath = rawScriptPath != null && rawScriptPath.isNotEmpty;
+    if (hasInlineScript == hasScriptPath) {
+      return failWith(
+        SourceParserError.invalidRequestConfiguration(
+          "bgm.requestHeadlessWebView requires exactly one of 'script' (inline JS) or 'scriptPath' (packaged .js file path).",
+        ),
+      );
+    }
+
+    final String scriptSource;
+    final String scriptLabel;
+    if (hasInlineScript) {
+      scriptSource = inlineScript;
+      scriptLabel = 'inline-${requestedStage.rawValue}.js';
+    } else {
+      final requestedPath = rawScriptPath!;
+      final entryDir = _parentDirectory(package.manifest.scriptPath);
+      final candidates = requestedPath.toLowerCase().endsWith('.js')
+          ? [requestedPath]
+          : [requestedPath, '$requestedPath.js'];
+      final searchBaseDirs = entryDir.isEmpty ? [''] : [entryDir, ''];
+      (String, String)? loaded;
+      outer:
+      for (final baseDir in searchBaseDirs) {
+        for (final candidate in candidates) {
+          final String normalized;
+          try {
+            normalized = SourceZipArchive.resolveRelativePath(
+              candidate,
+              baseDirectory: baseDir,
+            );
+          } catch (_) {
+            continue;
+          }
+          try {
+            final text = package.archive.utf8StringForRelativePath(normalized);
+            if (text != null) {
+              loaded = (normalized, text);
+              break outer;
+            }
+          } catch (_) {
+            continue;
+          }
+        }
+      }
+      if (loaded == null) {
+        return failWith(SourceParserError.missingScriptFile(requestedPath));
+      }
+      scriptLabel = loaded.$1;
+      scriptSource = loaded.$2;
+    }
+
+    // 3. Validate explicit parser-to-WebView callback contract if supplied
+    final expectedContract = SourceHeadlessWebViewContract.standard(
+      requestedStage,
+    );
+    final contractVal = obj['contract'];
+    if (contractVal != null && !contractVal.isNull) {
+      final contractObj = contractVal.objectValue;
+      if (contractObj == null) {
+        return failWith(
+          SourceParserError.invalidRequestConfiguration(
+            "bgm.requestHeadlessWebView 'contract' must be an object.",
+          ),
+        );
+      }
+      final cStage = contractObj['stage']?.stringValue?.trim();
+      if (cStage != null &&
+          cStage.isNotEmpty &&
+          cStage != requestedStage.rawValue) {
+        return failWith(
+          SourceParserError.invalidRequestConfiguration(
+            "Headless WebView contract stage mismatch: contract declares '$cStage', expected '${requestedStage.rawValue}'.",
+          ),
+        );
+      }
+      final cType = contractObj['resultType']?.stringValue?.trim();
+      if (cType != null &&
+          cType.isNotEmpty &&
+          cType != expectedContract.resultType) {
+        return failWith(
+          SourceParserError.invalidRequestConfiguration(
+            "Headless WebView contract resultType mismatch: contract declares '$cType', expected '${expectedContract.resultType}'.",
+          ),
+        );
+      }
+    }
+
+    // 4. Resolve target URL/request (defaults to current stage request)
+    final defaultAction = stageContext.defaultAction;
+    final Uri targetURL;
+    final SourceHTTPMethod method;
+    final Uint8List? bodyData;
+    final mergedHeaders = Map<String, String>.from(defaultAction.headers);
+
+    final rawURL = obj['url']?.stringValue?.trim();
+    if (rawURL != null && rawURL.isNotEmpty) {
+      final resolved = SourceURLResolver.resolve(
+        rawURL,
+        baseURL: defaultAction.url,
+      );
+      final scheme = resolved?.scheme.toLowerCase();
+      if (resolved == null || (scheme != 'http' && scheme != 'https')) {
+        return failWith(
+          SourceParserError.invalidRequestConfiguration(
+            "Invalid http(s) URL in bgm.requestHeadlessWebView: '$rawURL'.",
+          ),
+        );
+      }
+      targetURL = resolved;
+      final rawMethod = obj['method']?.stringValue?.trim();
+      if (rawMethod != null && rawMethod.isNotEmpty) {
+        final parsedMethod = SourceHTTPMethod.fromRaw(rawMethod);
+        if (parsedMethod == null) {
+          return failWith(
+            SourceParserError.invalidRequestConfiguration(
+              "Unsupported HTTP method '$rawMethod' in bgm.requestHeadlessWebView.",
+            ),
+          );
+        }
+        method = parsedMethod;
+      } else {
+        method = SourceHTTPMethod.get;
+      }
+      final rawBody = obj['body']?.stringValue;
+      bodyData = rawBody == null
+          ? null
+          : Uint8List.fromList(utf8.encode(rawBody));
+    } else {
+      targetURL = defaultAction.url;
+      final rawMethod = obj['method']?.stringValue?.trim();
+      if (rawMethod != null && rawMethod.isNotEmpty) {
+        final parsedMethod = SourceHTTPMethod.fromRaw(rawMethod);
+        if (parsedMethod == null) {
+          return failWith(
+            SourceParserError.invalidRequestConfiguration(
+              "Unsupported HTTP method '$rawMethod' in bgm.requestHeadlessWebView.",
+            ),
+          );
+        }
+        method = parsedMethod;
+      } else {
+        method = defaultAction.method;
+      }
+      final rawBody = obj['body']?.stringValue;
+      bodyData = rawBody != null
+          ? Uint8List.fromList(utf8.encode(rawBody))
+          : defaultAction.body;
+    }
+
+    final headerObj = obj['headers']?.objectValue;
+    if (headerObj != null) {
+      for (final entry in headerObj.entries) {
+        final text = entry.value.coercedStringValue;
+        if (text != null) mergedHeaders[entry.key] = text;
+      }
+    }
+
+    final overrideUA = obj['userAgent']?.stringValue?.trim();
+    String? existingUA;
+    for (final entry in mergedHeaders.entries) {
+      if (entry.key.toLowerCase() == 'user-agent') {
+        existingUA = entry.value;
+        break;
+      }
+    }
+    final String resolvedUA;
+    if (overrideUA != null && overrideUA.isNotEmpty) {
+      resolvedUA = overrideUA;
+      mergedHeaders['User-Agent'] = overrideUA;
+    } else if (existingUA != null) {
+      resolvedUA = existingUA;
+    } else {
+      resolvedUA = effectiveUserAgent;
+      mergedHeaders['User-Agent'] = effectiveUserAgent;
+    }
+
+    final htmlString = obj['html']?.stringValue;
+    final SourceWebViewScriptInjectionTime injectionTime;
+    final rawTime = obj['injectionTime']?.stringValue?.trim();
+    if (rawTime != null && rawTime.isNotEmpty) {
+      final parsedTime = SourceWebViewScriptInjectionTime.fromRaw(rawTime);
+      if (parsedTime == null) {
+        return failWith(
+          SourceParserError.invalidRequestConfiguration(
+            "Invalid 'injectionTime' in bgm.requestHeadlessWebView: expected 'documentStart' or 'documentEnd'.",
+          ),
+        );
+      }
+      injectionTime = parsedTime;
+    } else {
+      injectionTime = SourceWebViewScriptInjectionTime.documentEnd;
+    }
+
+    final forMainFrameOnly = obj['forMainFrameOnly']?.boolValue ?? false;
+    final rawTimeout =
+        obj['timeout']?.doubleValue ??
+        (configuration.defaultHeadlessWebViewTimeout.inMilliseconds / 1000.0);
+    final clampedTimeoutSeconds = rawTimeout.clamp(1.0, 120.0);
+    final arguments = obj['args'] ?? const SourceNullValue();
+
+    // 5. Check persisted per-module authorization; prompt user once if not yet determined.
+    final bool approved;
+    final String authStatus;
+    switch (store.headlessWebViewAuthorization()) {
+      case SourceHeadlessWebViewAuthorization.allowed:
+        approved = true;
+        authStatus = 'allowed';
+      case SourceHeadlessWebViewAuthorization.denied:
+        approved = false;
+        authStatus = 'denied';
+      case SourceHeadlessWebViewAuthorization.notDetermined:
+        final prompt = SourceHeadlessWebViewAuthorizationPrompt(
+          packageName: package.manifest.packageName,
+          sourceName: package.manifest.name,
+          stage: requestedStage,
+          targetURL: targetURL,
+        );
+        final outcome = await SourceHeadlessWebViewAuthorizationCoordinator
+            .shared
+            .requestAuthorization(
+              prompt: prompt,
+              store: store,
+              customHandler: configuration.headlessWebViewAuthorizer,
+            );
+        approved = outcome.approved;
+        authStatus = outcome.status;
+    }
+
+    if (!approved) {
+      BgmSourceParser.logger.i(
+        '[${package.manifest.packageName}] Headless WebView request not approved '
+        '(stage=${requestedStage.rawValue}, status=$authStatus); notifying original JS to continue.',
+      );
+      return {
+        'ok': true,
+        'value': jsonEncode({
+          'approved': false,
+          'status': authStatus,
+          'stage': requestedStage.rawValue,
+        }),
+      };
+    }
+
+    // 6. Approved: record handoff request and immediately terminate original JS execution.
+    onApproved(
+      SourceHeadlessWebViewRequest(
+        packageName: package.manifest.packageName,
+        sourceName: package.manifest.name,
+        stage: requestedStage,
+        url: targetURL,
+        method: method,
+        headers: mergedHeaders,
+        body: bodyData,
+        htmlString: htmlString,
+        userAgent: resolvedUA,
+        scriptSource: scriptSource,
+        scriptLabel: scriptLabel,
+        injectionTime: injectionTime,
+        forMainFrameOnly: forMainFrameOnly,
+        timeoutInterval: Duration(
+          milliseconds: (clampedTimeoutSeconds * 1000).round(),
+        ),
+        arguments: arguments,
+        contract: expectedContract,
+      ),
+    );
+    return {
+      'ok': false,
+      'error': '__BGM_HEADLESS_WEBVIEW_HANDOFF__',
+      'controlSignal': 'headlessWebView',
+    };
   }
 
   Future<String> _executeHTTPRequest({
@@ -641,6 +1087,8 @@ class _WorkerStartupMessage {
   final bool requireFunction;
   final String argJSON;
   final String envJSON;
+  final String? currentStage;
+  final String headlessContractsJSON;
   final String scriptPath;
   final String entrySource;
   final Map<String, String> jsFiles;
@@ -653,6 +1101,8 @@ class _WorkerStartupMessage {
     required this.requireFunction,
     required this.argJSON,
     required this.envJSON,
+    required this.currentStage,
+    required this.headlessContractsJSON,
     required this.scriptPath,
     required this.entrySource,
     required this.jsFiles,
@@ -667,8 +1117,24 @@ class _WorkerState {
   bool requestedCookieVerification = false;
   String? cookieVerificationReason;
   String? searchFailureMessage;
+  bool requestedHeadlessWebView = false;
   String? fatalKind;
   String? fatalMessage;
+
+  bool get isTerminatedByControlSignal =>
+      requestedCookieVerification ||
+      searchFailureMessage != null ||
+      requestedHeadlessWebView;
+
+  String get controlSignalToken {
+    if (requestedHeadlessWebView) {
+      return '__BGM_HEADLESS_WEBVIEW_HANDOFF__';
+    }
+    if (requestedCookieVerification) {
+      return '__BGM_COOKIE_VERIFICATION_REQUIRED__';
+    }
+    return '__BGM_SEARCH_FAILED__';
+  }
 }
 
 void _workerMain(_WorkerStartupMessage msg) {
@@ -689,9 +1155,14 @@ void _workerMain(_WorkerStartupMessage msg) {
       final text = utf8.decode(bytes);
       try {
         final decoded = jsonDecode(text);
-        if (decoded is Map && decoded['fatal'] is String) {
-          state.fatalKind = decoded['fatal'] as String;
-          state.fatalMessage = decoded['error'] as String? ?? 'Fatal error';
+        if (decoded is Map) {
+          if (decoded['controlSignal'] == 'headlessWebView') {
+            state.requestedHeadlessWebView = true;
+          }
+          if (decoded['fatal'] is String) {
+            state.fatalKind = decoded['fatal'] as String;
+            state.fatalMessage = decoded['error'] as String? ?? 'Fatal error';
+          }
         }
       } catch (_) {}
       return text;
@@ -709,6 +1180,7 @@ void _workerMain(_WorkerStartupMessage msg) {
         switch (op) {
           // Console (fire-and-forget)
           case 'console.log':
+            if (state.isTerminatedByControlSignal) return ok(null);
             sendPort.send({
               'type': 'console',
               'level': args.isNotEmpty ? args[0].toString() : 'log',
@@ -718,12 +1190,18 @@ void _workerMain(_WorkerStartupMessage msg) {
 
           // Control signals
           case 'bgm.requireCookieVerification':
+            if (state.isTerminatedByControlSignal) {
+              return err(state.controlSignalToken);
+            }
             final reason = args.isNotEmpty ? args[0].toString().trim() : '';
             state.requestedCookieVerification = true;
             state.cookieVerificationReason = reason.isEmpty ? null : reason;
             return ok(null);
 
           case 'bgm.failSearch':
+            if (state.isTerminatedByControlSignal) {
+              return err(state.controlSignalToken);
+            }
             final message = args.isNotEmpty ? args[0].toString().trim() : '';
             state.searchFailureMessage = message.isEmpty
                 ? '搜索失败，请重试。'
@@ -731,25 +1209,41 @@ void _workerMain(_WorkerStartupMessage msg) {
             return ok(null);
 
           case 'bgm.clearCookiesSilent':
+            if (state.isTerminatedByControlSignal) return ok(null);
             return callRemote(op, args);
 
-          // Remote storage & cookie ops (blocking Mailbox)
-          case 'storage.get':
+          case 'bgm.requestHeadlessWebView':
+            if (state.isTerminatedByControlSignal) {
+              return err(state.controlSignalToken);
+            }
+            return callRemote(op, args);
+
+          // Remote mutating storage & cookie ops (gated on control signal)
           case 'storage.set':
           case 'storage.remove':
-          case 'storage.has':
-          case 'storage.keys':
-          case 'storage.getAll':
           case 'storage.clear':
-          case 'cookies.getAll':
-          case 'cookies.getHeader':
           case 'cookies.set':
           case 'cookies.remove':
           case 'cookies.clear':
+            if (state.isTerminatedByControlSignal) {
+              return err(state.controlSignalToken);
+            }
+            return callRemote(op, args);
+
+          // Remote read-only storage & cookie ops (blocking Mailbox)
+          case 'storage.get':
+          case 'storage.has':
+          case 'storage.keys':
+          case 'storage.getAll':
+          case 'cookies.getAll':
+          case 'cookies.getHeader':
             return callRemote(op, args);
 
           // HTTP (budget check locally, execute on main via Mailbox)
           case 'http.request':
+            if (state.isTerminatedByControlSignal) {
+              return err(state.controlSignalToken);
+            }
             if (state.httpRequestCount >= msg.maxHTTPRequests) {
               state.fatalKind = 'httpLimit';
               state.fatalMessage =
@@ -946,6 +1440,10 @@ void _workerMain(_WorkerStartupMessage msg) {
     });
 
     bool sendSpecialOutcomeIfNeeded() {
+      if (state.requestedHeadlessWebView) {
+        sendPort.send({'type': 'result', 'kind': 'headlessWebView'});
+        return true;
+      }
       if (state.requestedCookieVerification) {
         sendPort.send({
           'type': 'result',
@@ -974,9 +1472,14 @@ void _workerMain(_WorkerStartupMessage msg) {
       return false;
     }
 
-    // 1. Inject `env` JSON
+    // 1. Inject `env` JSON and headless WebView stage/contract definitions
+    final currentStageLiteral = msg.currentStage == null
+        ? 'null'
+        : jsonEncode(msg.currentStage);
     final envEval = runtime.evaluate(
-      'var __bgm_env_json = ${jsonEncode(msg.envJSON)};',
+      'var __bgm_env_json = ${jsonEncode(msg.envJSON)};\n'
+      'var __bgm_current_stage = $currentStageLiteral;\n'
+      'var __bgm_headless_contracts_json = ${jsonEncode(msg.headlessContractsJSON)};',
       name: 'bgm://runtime/env.js',
     );
     if (envEval.isError) {
@@ -1230,6 +1733,9 @@ const String _bootstrapPreludeJS = r'''
     const __native_fail_search = function(message) {
         __bgm_call('bgm.failSearch', [message]);
         throw new Error('__BGM_SEARCH_FAILED__');
+    };
+    const __native_request_headless_webview = function(optionsJson) {
+        return __bgm_call('bgm.requestHeadlessWebView', [optionsJson]);
     };
 
     // Environment metadata
@@ -1529,9 +2035,37 @@ const String _bootstrapPreludeJS = r'''
         };
     };
 
-    // Control signals
+    // Control signals & headless WebView contracts
+    const headlessContracts = JSON.parse(__bgm_headless_contracts_json || '{}');
+    Object.keys(headlessContracts).forEach(function(k) {
+        Object.freeze(headlessContracts[k]);
+    });
+    Object.freeze(headlessContracts);
+
+    const headlessAPI = Object.freeze({
+        stages: Object.freeze({
+            SEARCH: 'search',
+            EPISODES: 'episodes',
+            VIDEO: 'video'
+        }),
+        contracts: headlessContracts,
+        contractFor: function(stage) {
+            const key = String(stage ?? '');
+            if (!Object.prototype.hasOwnProperty.call(headlessContracts, key)) {
+                throw new Error("Unknown headless WebView stage: '" + key + "'. Expected 'search', 'episodes', or 'video'.");
+            }
+            return headlessContracts[key];
+        }
+    });
+
+    const currentStage = (__bgm_current_stage === null || __bgm_current_stage === undefined)
+        ? null
+        : String(__bgm_current_stage);
+
     globalObj.bgm = Object.freeze({
         manifest: globalObj.env.manifest,
+        stage: currentStage,
+        headless: headlessAPI,
         requireCookieVerification: function(reason) {
             __native_require_cookie_verification(String(reason ?? ''));
         },
@@ -1541,6 +2075,33 @@ const String _bootstrapPreludeJS = r'''
         },
         failSearch: function(message) {
             __native_fail_search(String(message ?? ''));
+        },
+        requestHeadlessWebView: function(options) {
+            if (!options || typeof options !== 'object') {
+                throw new Error('bgm.requestHeadlessWebView expects an options object.');
+            }
+            const payload = {
+                stage: options.stage !== undefined && options.stage !== null ? String(options.stage) : null,
+                script: (typeof options.script === 'string') ? options.script : null,
+                scriptPath: (typeof options.scriptPath === 'string') ? options.scriptPath : null,
+                contract: (options.contract && typeof options.contract === 'object') ? options.contract : null,
+                url: (typeof options.url === 'string') ? options.url : null,
+                method: (typeof options.method === 'string') ? options.method : null,
+                headers: (options.headers && typeof options.headers === 'object') ? options.headers : null,
+                body: (options.body !== undefined && options.body !== null) ? String(options.body) : null,
+                html: (typeof options.html === 'string') ? options.html : null,
+                userAgent: (typeof options.userAgent === 'string') ? options.userAgent : null,
+                injectionTime: (typeof options.injectionTime === 'string') ? options.injectionTime : null,
+                forMainFrameOnly: (options.forMainFrameOnly !== undefined) ? Boolean(options.forMainFrameOnly) : false,
+                timeout: (typeof options.timeout === 'number') ? options.timeout : null,
+                args: (options.args !== undefined) ? options.args : null
+            };
+            const rawResult = __native_request_headless_webview(JSON.stringify(payload));
+            const result = Object.freeze(JSON.parse(rawResult || '{"approved":false,"status":"denied"}'));
+            if (!result.approved && typeof options.onDenied === 'function') {
+                options.onDenied(result);
+            }
+            return result;
         }
     });
 })();

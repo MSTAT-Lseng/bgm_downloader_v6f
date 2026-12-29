@@ -333,25 +333,31 @@ final class SourceUpdatedOutcome extends SourceInstallOutcome {
 class SourceStorageUsageSummary {
   final int keyCount;
   final int cookieCount;
+  final bool hasHeadlessWebViewAuthorization;
 
   const SourceStorageUsageSummary({
     required this.keyCount,
     required this.cookieCount,
+    this.hasHeadlessWebViewAuthorization = false,
   });
 
-  bool get isEmpty => keyCount == 0 && cookieCount == 0;
+  bool get isEmpty =>
+      keyCount == 0 && cookieCount == 0 && !hasHeadlessWebViewAuthorization;
 
-  String get displayText =>
-      isEmpty ? '无已存数据' : '$keyCount 项键值 · $cookieCount 条 Cookie';
+  String get displayText => (keyCount == 0 && cookieCount == 0)
+      ? '无已存数据'
+      : '$keyCount 项键值 · $cookieCount 条 Cookie';
 
   @override
   bool operator ==(Object other) =>
       other is SourceStorageUsageSummary &&
       other.keyCount == keyCount &&
-      other.cookieCount == cookieCount;
+      other.cookieCount == cookieCount &&
+      other.hasHeadlessWebViewAuthorization == hasHeadlessWebViewAuthorization;
 
   @override
-  int get hashCode => Object.hash(keyCount, cookieCount);
+  int get hashCode =>
+      Object.hash(keyCount, cookieCount, hasHeadlessWebViewAuthorization);
 }
 
 /// Remote update descriptor parsed from the YAML document hosted at a source
