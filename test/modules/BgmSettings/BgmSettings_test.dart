@@ -45,8 +45,10 @@ void main() {
 
       expect(find.text('关于应用'), findsOneWidget);
       expect(find.text('6.0.1（6010）'), findsOneWidget);
+      expect(find.text('导入导出'), findsNothing);
+      expect(find.text('更新'), findsOneWidget);
       expect(find.text('检查更新'), findsOneWidget);
-      expect(find.text('杂项'), findsOneWidget);
+      expect(find.text('杂项'), findsNothing);
       expect(find.text('URL 重写'), findsNothing);
       expect(find.text('清理 WebView 缓存'), findsNothing);
       final toggle = _switchFor('自动检查更新');
@@ -65,6 +67,43 @@ void main() {
       expect(find.text('启用日志'), findsOneWidget);
       expect(find.text('查看日志'), findsOneWidget);
       expect(find.text('日志保留'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'update switches mount at the saved value and stay enabled while saving',
+    (tester) async {
+      final store = LogFileStore(directory: tempDir);
+      addTearDown(store.dispose);
+      final preferences = _PendingUpdatePreferences();
+      await tester.pumpWidget(
+        _wrapTestApp(
+          SettingsPage(logStore: store, updatePreferences: preferences),
+        ),
+      );
+
+      final toggles = [_switchFor('自动检查更新'), _switchFor('检查模块更新')];
+      for (final toggle in toggles) {
+        expect(toggle, findsNothing);
+      }
+      preferences.read.complete(false);
+      await tester.pumpAndSettle();
+
+      for (final toggle in toggles) {
+        expect(tester.widget<GlassSwitch>(toggle).value, isFalse);
+        final state = tester.state(toggle);
+        await tester.tap(toggle);
+        await tester.pump();
+        expect(tester.state(toggle), same(state));
+        expect(tester.widget<GlassSwitch>(toggle).value, isTrue);
+        expect(tester.widget<GlassSwitch>(toggle).onChanged, isNotNull);
+        expect(toggle.hitTestable(), findsNothing);
+      }
+      preferences.write.complete();
+      await tester.pumpAndSettle();
+      for (final toggle in toggles) {
+        expect(toggle.hitTestable(), findsOneWidget);
+      }
     },
   );
 
@@ -140,7 +179,9 @@ void main() {
     },
   );
 
-  testWidgets('invokes URL rewrite callback from misc group', (tester) async {
+  testWidgets('groups update controls between import/export and misc', (
+    tester,
+  ) async {
     final store = LogFileStore(directory: tempDir);
     addTearDown(store.dispose);
     var openedURLRewrite = false;
@@ -149,6 +190,10 @@ void main() {
       _wrapTestApp(
         SettingsPage(
           logStore: store,
+          importExportActions: SettingsImportExportActions(
+            onExport: () async {},
+            onImport: () async {},
+          ),
           miscActions: SettingsMiscActions(
             onOpenURLRewrite: () => openedURLRewrite = true,
           ),
@@ -157,7 +202,22 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('杂项'), findsOneWidget);
+    final updateRows = find.descendant(
+      of: find.widgetWithText(GlassGroupedSection, '更新'),
+      matching: find.byType(GlassListTile),
+    );
+    expect(
+      tester
+          .widgetList<GlassListTile>(updateRows)
+          .map((row) => (row.title as Text).data),
+      ['检查更新', '自动检查更新', '检查模块更新'],
+    );
+    final updateTop = tester.getTopLeft(find.text('更新')).dy;
+    expect(tester.getTopLeft(find.text('导入导出')).dy, lessThan(updateTop));
+    expect(tester.getTopLeft(find.text('杂项')).dy, greaterThan(updateTop));
+    expect(find.text('清理 WebView 缓存'), findsNothing);
+    await tester.ensureVisible(find.text('URL 重写'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('URL 重写'));
     await tester.pump();
     expect(openedURLRewrite, isTrue);
@@ -233,6 +293,23 @@ Finder _switchFor(String title) => find.descendant(
   of: find.widgetWithText(GlassListTile, title),
   matching: find.byType(GlassSwitch),
 );
+
+class _PendingUpdatePreferences extends AppUpdatePreferences {
+  final read = Completer<bool>();
+  final write = Completer<void>();
+
+  @override
+  Future<bool> get isAutoCheckEnabled => read.future;
+
+  @override
+  Future<bool> get isModuleCheckEnabled => read.future;
+
+  @override
+  Future<void> setAutoCheckEnabled(bool enabled) => write.future;
+
+  @override
+  Future<void> setModuleCheckEnabled(bool enabled) => write.future;
+}
 
 class _PendingUpdateClient extends AppUpdateClient {
   final _result = Completer<AppUpdateCheckResult>();

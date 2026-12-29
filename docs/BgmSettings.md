@@ -7,8 +7,10 @@ miscellaneous tools, import/export actions, and logging controls. The official w
 
 ## Responsibility
 
-The `关于应用` group displays the installed version and build number and offers
-"检查更新". The `杂项` group holds "URL 重写", "自动检查更新", "检查模块更新", and "清理 WebView 缓存".
+The `关于应用` group shows the installed version, build number, and official website link.
+The `更新` group follows `导入导出` when available, or `关于应用` otherwise.
+It lists "检查更新", "自动检查更新", and "检查模块更新" in that order.
+The optional `杂项` group contains "URL 重写" and "清理 WebView 缓存".
 The Logs group controls logging, the log viewer, export, and retention in hours.
 
 ## Structure
@@ -43,8 +45,8 @@ The Logs group controls logging, the log viewer, export, and retention in hours.
   callbacks. The app layer owns the `ImportExportCoordinator` and keeps this
   module independent from `BgmImportExport`.
 - `SettingsPage.miscActions` — optional `onOpenURLRewrite` and `onClearWebViewCache`
-  closures supplied by the app layer. The auto-check switch remains visible
-  even when both callbacks are absent.
+  closures supplied by the app layer. Each callback enables its own row.
+  The page hides `杂项` when both callbacks are absent.
 - `AppUpdateClient(manifestURL, dio, userAgent, maxManifestBytes)` and
   `checkForUpdate(currentVersion, currentBuild)` → `AppUpdateCheckResult`.
 - `InstalledAppVersion.read()` gets `versionName` and `versionCode` from the installed
@@ -65,8 +67,8 @@ The Logs group controls logging, the log viewer, export, and retention in hours.
   show "检查更新失败" with the error description. An update is reported when the remote
   `version` is newer, or when the versions are equal and the remote `build` is greater
   than the installed one.
-- The `杂项` group holds the "自动检查更新" switch (default on), the "检查模块更新" switch (default on), and optional "URL 重写" and
-  "清理 WebView 缓存" rows. Tapping "清理 WebView 缓存" presents a confirmation sheet and
+- Both "自动检查更新" and "检查模块更新" default to on.
+- Tapping "清理 WebView 缓存" presents a confirmation sheet and
   invokes `onClearWebViewCache` (wired to `SourceWebViewDataStore.shared.clearAllData()`).
 - `MainTabShell` schedules one check after its first frame (or after onboarding completes). A disabled "自动检查更新" switch
   skips the app update request. Only a newer release opens the shared "发现新版本" dialog,

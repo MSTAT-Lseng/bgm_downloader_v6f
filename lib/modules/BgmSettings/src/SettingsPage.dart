@@ -326,6 +326,25 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Widget _updateSwitch({
+    required bool? value,
+    required bool saving,
+    required String hint,
+    required ValueChanged<bool> onChanged,
+  }) {
+    // Mount the switch at its saved position without animating a default value.
+    if (value == null) return const SizedBox(width: 63, height: 28);
+
+    // Disabling GlassSwitch during a write cancels the release animation.
+    return IgnorePointer(
+      ignoring: saving,
+      child: Semantics(
+        hint: hint,
+        child: GlassSwitch(value: value, onChanged: onChanged),
+      ),
+    );
+  }
+
   Future<void> _openLink(Uri url, String failureTitle) async {
     _logger.i('Opening external link from Settings: $url');
     try {
@@ -560,23 +579,6 @@ class _SettingsPageState extends State<SettingsPage> {
                       style: rowDetail,
                     ),
                   ),
-                  GlassListTile(
-                    leading: Icon(
-                      CupertinoIcons.arrow_2_circlepath,
-                      color: canCheck ? systemBlue : tertiaryLabel,
-                    ),
-                    title: const Text('检查更新'),
-                    titleStyle: canCheck
-                        ? rowTitle
-                        : rowTitle.copyWith(color: secondaryLabel),
-                    subtitle: _isCheckingUpdate
-                        ? Text('正在检查…', style: rowDetail)
-                        : null,
-                    trailing: _isCheckingUpdate
-                        ? const CupertinoActivityIndicator()
-                        : null,
-                    onTap: canCheck ? () => unawaited(_checkForUpdate()) : null,
-                  ),
                   Semantics(
                     link: true,
                     hint: '在浏览器中打开官方网站',
@@ -626,23 +628,32 @@ class _SettingsPageState extends State<SettingsPage> {
             SliverToBoxAdapter(
               child: GlassGroupedSection(
                 surfaceStyle: GlassSurfaceStyle.solid,
-                header: const Text('杂项'),
+                header: const Text('更新'),
                 children: <Widget>[
-                  if (showURLRewrite)
-                    GlassListTile(
+                  Semantics(
+                    button: true,
+                    enabled: canCheck,
+                    hint: '连接服务器查询是否有新版本',
+                    child: GlassListTile(
                       leading: Icon(
-                        CupertinoIcons.arrow_right_arrow_left,
-                        color: systemBlue,
+                        CupertinoIcons.arrow_2_circlepath,
+                        color: canCheck ? systemBlue : tertiaryLabel,
                       ),
-                      title: const Text('URL 重写'),
-                      titleStyle: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w400,
-                        color: labelColor,
-                      ),
-                      trailing: GlassListTile.chevron,
-                      onTap: _openURLRewrite,
+                      title: const Text('检查更新'),
+                      titleStyle: canCheck
+                          ? rowTitle
+                          : rowTitle.copyWith(color: secondaryLabel),
+                      subtitle: _isCheckingUpdate
+                          ? Text('正在检查…', style: rowDetail)
+                          : null,
+                      trailing: _isCheckingUpdate
+                          ? const CupertinoActivityIndicator()
+                          : null,
+                      onTap: canCheck
+                          ? () => unawaited(_checkForUpdate())
+                          : null,
                     ),
+                  ),
                   GlassListTile(
                     leading: Icon(
                       CupertinoIcons.arrow_down_circle,
@@ -650,67 +661,71 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     title: const Text('自动检查更新'),
                     titleStyle: rowTitle,
-                    trailing: Semantics(
+                    trailing: _updateSwitch(
+                      value: _autoCheckEnabled,
+                      saving: _isSavingAutoCheck,
                       hint: '开启后每次启动检查一次应用更新',
-                      child: GlassSwitch(
-                        value: _autoCheckEnabled ?? true,
-                        onChanged:
-                            _autoCheckEnabled == null || _isSavingAutoCheck
-                            ? null
-                            : _setAutoCheckEnabled,
-                      ),
+                      onChanged: _setAutoCheckEnabled,
                     ),
                   ),
                   GlassListTile(
                     leading: Icon(CupertinoIcons.cube_box, color: systemBlue),
                     title: const Text('检查模块更新'),
                     titleStyle: rowTitle,
-                    trailing: Semantics(
+                    trailing: _updateSwitch(
+                      value: _moduleCheckEnabled,
+                      saving: _isSavingModuleCheck,
                       hint: '开启后每次启动检查最多五个搜索源的更新和新增推荐模块',
-                      child: GlassSwitch(
-                        value: _moduleCheckEnabled ?? true,
-                        onChanged:
-                            _moduleCheckEnabled == null || _isSavingModuleCheck
-                            ? null
-                            : _setModuleCheckEnabled,
-                      ),
+                      onChanged: _setModuleCheckEnabled,
                     ),
                   ),
-                  if (showClearWebViewCache)
-                    GlassListTile(
-                      leading: Icon(
-                        CupertinoIcons.trash,
-                        color: _isClearingWebViewCache
-                            ? tertiaryLabel
-                            : systemBlue,
-                      ),
-                      title: const Text('清理 WebView 缓存'),
-                      titleStyle: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w400,
-                        color: _isClearingWebViewCache
-                            ? secondaryLabel
-                            : labelColor,
-                      ),
-                      subtitle: _isClearingWebViewCache
-                          ? Text(
-                              '正在清理…',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                color: secondaryLabel,
-                              ),
-                            )
-                          : null,
-                      trailing: _isClearingWebViewCache
-                          ? const CupertinoActivityIndicator()
-                          : null,
-                      onTap: _isClearingWebViewCache
-                          ? null
-                          : () => unawaited(_confirmClearWebViewCache()),
-                    ),
                 ],
               ),
             ),
+            if (showURLRewrite || showClearWebViewCache) ...<Widget>[
+              const SliverToBoxAdapter(child: SizedBox(height: 12)),
+              SliverToBoxAdapter(
+                child: GlassGroupedSection(
+                  surfaceStyle: GlassSurfaceStyle.solid,
+                  header: const Text('杂项'),
+                  children: <Widget>[
+                    if (showURLRewrite)
+                      GlassListTile(
+                        leading: Icon(
+                          CupertinoIcons.arrow_right_arrow_left,
+                          color: systemBlue,
+                        ),
+                        title: const Text('URL 重写'),
+                        titleStyle: rowTitle,
+                        trailing: GlassListTile.chevron,
+                        onTap: _openURLRewrite,
+                      ),
+                    if (showClearWebViewCache)
+                      GlassListTile(
+                        leading: Icon(
+                          CupertinoIcons.trash,
+                          color: _isClearingWebViewCache
+                              ? tertiaryLabel
+                              : systemBlue,
+                        ),
+                        title: const Text('清理 WebView 缓存'),
+                        titleStyle: _isClearingWebViewCache
+                            ? rowTitle.copyWith(color: secondaryLabel)
+                            : rowTitle,
+                        subtitle: _isClearingWebViewCache
+                            ? Text('正在清理…', style: rowDetail)
+                            : null,
+                        trailing: _isClearingWebViewCache
+                            ? const CupertinoActivityIndicator()
+                            : null,
+                        onTap: _isClearingWebViewCache
+                            ? null
+                            : () => unawaited(_confirmClearWebViewCache()),
+                      ),
+                  ],
+                ),
+              ),
+            ],
             const SliverToBoxAdapter(child: SizedBox(height: 12)),
             SliverToBoxAdapter(
               child: GlassGroupedSection(
