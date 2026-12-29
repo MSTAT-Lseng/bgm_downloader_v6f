@@ -1,7 +1,7 @@
 name: bgm_downloader
 description: "BgmDownloader Android client: Bangumi browsing and plugin-based anime watching (Flutter port of bgm_downloader_v6i)."
 publish_to: 'none'
-version: 6.0.1+6010
+version: 6.0.2+6020
 
 environment:
   sdk: ^3.14.4
