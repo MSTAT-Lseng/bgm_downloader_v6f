@@ -8,7 +8,7 @@ are exported by `lib/modules/BgmOnboarding/BgmOnboarding.dart`.
 
 `MainTabShell` checks `OnboardingPreferences.hasCompletedOnboarding` after its
 first frame and on resume. A single check stays active while the sheet is open.
-The optional launch-time app update check runs once after completion.
+The optional launch-time app and module update checks run once after completion.
 
 `OnboardingPage.show(context)` opens a large, non-dismissible glass sheet.
 Tapping the backdrop, dragging down and using Android Back cannot dismiss it.
@@ -43,3 +43,11 @@ and leaves onboarding preferences unchanged.
   A batch with any successes refreshes the Sources tab once. “返回重选” reads
   installed versions again and retains only selections still eligible for
   installation, without another catalog request.
+
+## Launch recommendation checks
+
+`OnboardingPreferences` records the initial recommended catalog and remembers
+modules declined in later launch prompts (`BgmOnboarding.knownPresetPackages`,
+`BgmOnboarding.pendingPresetPackages`, `BgmOnboarding.ignoredPresetPackages`).
+`RecommendedModuleLaunchChecker` fetches only newly published modules that are
+not installed.

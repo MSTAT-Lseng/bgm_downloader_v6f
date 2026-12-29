@@ -8,7 +8,7 @@ miscellaneous tools, import/export actions, and logging controls. The official w
 ## Responsibility
 
 The `关于应用` group displays the installed version and build number and offers
-"检查更新". The `杂项` group holds "URL 重写", "自动检查更新", and "清理 WebView 缓存".
+"检查更新". The `杂项` group holds "URL 重写", "自动检查更新", "检查模块更新", and "清理 WebView 缓存".
 The Logs group controls logging, the log viewer, export, and retention in hours.
 
 ## Structure
@@ -18,7 +18,7 @@ The Logs group controls logging, the log viewer, export, and retention in hours.
 - `lib/modules/BgmSettings/src/SettingsPage.dart` — settings groups and manual check state.
 - `lib/modules/BgmSettings/src/AppUpdateManifest.dart` — `AppVersion`, the `AppUpdateManifest` JSON model, and `compareAppUpdate(manifest, currentVersion, currentBuild)`.
 - `lib/modules/BgmSettings/src/AppUpdateClient.dart` — `AppUpdateClient` (manifest fetch) and `AppUpdateError`.
-- `lib/modules/BgmSettings/src/AppUpdatePreferences.dart` — the "自动检查更新" flag (`BgmSettings.autoCheckUpdate`, default `true`).
+- `lib/modules/BgmSettings/src/AppUpdatePreferences.dart` — the "自动检查更新" and "检查模块更新" flags (`BgmSettings.autoCheckUpdate` and `BgmSettings.checkModuleUpdates`, both default `true`).
 - `lib/modules/BgmSettings/src/AppUpdateAlert.dart` — the shared dialog builders used by both the manual and the launch-time check.
 - `lib/modules/BgmSettings/src/AppUpdateAutoChecker.dart` — the launch-time check.
 - `lib/modules/BgmSettings/src/OpenSourceLicensesPage.dart` — the pushed "开源许可证" page listing the app's own license, pinned Dart packages, Android dependencies, bundled JavaScript/QuickJS components, and fonts, plus the pushed full-text page.
@@ -49,7 +49,7 @@ The Logs group controls logging, the log viewer, export, and retention in hours.
   `checkForUpdate(currentVersion, currentBuild)` → `AppUpdateCheckResult`.
 - `InstalledAppVersion.read()` gets `versionName` and `versionCode` from the installed
   APK through `getInstalledAppVersion` on `m20.bgm.downloader.v5/app_info`.
-- `AppUpdatePreferences.shared` exposes `isAutoCheckEnabled` and `setAutoCheckEnabled(...)`.
+- `AppUpdatePreferences.shared` exposes `isAutoCheckEnabled`, `setAutoCheckEnabled(...)`, `isModuleCheckEnabled`, and `setModuleCheckEnabled(...)`.
 - `AppUpdateAutoChecker(client, onOpenExternalURL, preferences)` provides `checkOnLaunch(context)`.
 
 ## Integration
@@ -65,12 +65,14 @@ The Logs group controls logging, the log viewer, export, and retention in hours.
   show "检查更新失败" with the error description. An update is reported when the remote
   `version` is newer, or when the versions are equal and the remote `build` is greater
   than the installed one.
-- The `杂项` group holds the "自动检查更新" switch (default on) and optional "URL 重写" and
+- The `杂项` group holds the "自动检查更新" switch (default on), the "检查模块更新" switch (default on), and optional "URL 重写" and
   "清理 WebView 缓存" rows. Tapping "清理 WebView 缓存" presents a confirmation sheet and
   invokes `onClearWebViewCache` (wired to `SourceWebViewDataStore.shared.clearAllData()`).
-- `MainTabShell` schedules one check after its first frame. A disabled switch
-  skips the request. Only a newer release opens the shared "发现新版本" dialog,
-  and only while the shell route is current. Failures stay silent on launch.
+- `MainTabShell` schedules one check after its first frame (or after onboarding completes). A disabled "自动检查更新" switch
+  skips the app update request. Only a newer release opens the shared "发现新版本" dialog,
+  and only while the shell route is current. Failures stay silent on launch. Once the app check
+  finishes, an enabled "检查模块更新" switch triggers launch-time module update and recommendation
+  checks via `BgmSourceModule` and `BgmOnboarding`.
 
 ## Update manifest
 

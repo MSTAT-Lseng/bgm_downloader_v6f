@@ -7,3 +7,4 @@ export 'src/OnboardingPreferences.dart';
 export 'src/PresetModuleClient.dart';
 export 'src/PresetModuleModels.dart';
 export 'src/PresetModulesSheet.dart' show PresetModulesSheet;
+export 'src/RecommendedModuleLaunchChecker.dart';

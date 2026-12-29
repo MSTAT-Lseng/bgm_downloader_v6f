@@ -133,14 +133,187 @@ class _MainTabShellState extends State<MainTabShell> {
       }
       if (_startedUpdateCheck) return;
       _startedUpdateCheck = true;
-      final checker = AppUpdateAutoChecker(
-        client: _updateClient,
-        onOpenExternalURL: _openExternalURL,
-      );
-      unawaited(checker.checkOnLaunch(context));
+      unawaited(_startLaunchChecks());
     } finally {
       _checkingOnboarding = false;
     }
+  }
+
+  Future<void> _startLaunchChecks() async {
+    final checker = AppUpdateAutoChecker(
+      client: _updateClient,
+      onOpenExternalURL: _openExternalURL,
+    );
+    await checker.checkOnLaunch(context);
+    if (!mounted) return;
+    var moduleCheckEnabled = true;
+    try {
+      moduleCheckEnabled =
+          await AppUpdatePreferences.shared.isModuleCheckEnabled;
+    } catch (error) {
+      _logger.w('Could not read module update preference', error: error);
+    }
+    if (!moduleCheckEnabled) {
+      _logger.v('Module update check is off; skipping launch check');
+      return;
+    }
+    if (!mounted) return;
+    await _checkModulesOnLaunch();
+  }
+
+  Future<void> _checkModulesOnLaunch() async {
+    List<InstalledSourceRecord> records = const [];
+    try {
+      records = await _sourceModuleStore.listSources();
+    } catch (error) {
+      _logger.w(
+        'Could not list installed sources for launch check',
+        error: error,
+      );
+    }
+    if (!mounted) return;
+    final installedPackages = records.map((r) => r.packageName).toSet();
+    final updatesFuture = _sourceUpdateClient.checkForLaunchUpdates(records);
+    final recommendationsFuture = RecommendedModuleLaunchChecker().check(
+      installedPackages: installedPackages,
+    );
+    final updates = await updatesFuture;
+    final newRecommendations = await recommendationsFuture;
+    if (!mounted) return;
+
+    if (updates.isNotEmpty) {
+      final accepted = await _waitForChoice(
+        title: '发现模块更新',
+        message: updates.map((u) => u.installed.name).join('\n'),
+        acceptTitle: '立即更新',
+        cancelTitle: '稍后',
+      );
+      if (accepted == true) {
+        final successful = await _sourceUpdateClient.performLaunchUpdates(
+          updates,
+          store: _sourceModuleStore,
+          isCancelled: () => !mounted,
+        );
+        if (!mounted) return;
+        _sourcesController.reloadSources();
+        if (successful.isNotEmpty) {
+          await _waitForDismissal(
+            title: '模块更新完成',
+            message: successful.map((r) => r.name).join('\n'),
+          );
+        }
+        if (!mounted) return;
+      }
+    }
+
+    if (newRecommendations.isEmpty) return;
+    final install = await _waitForChoice(
+      title: '有新模块可以安装',
+      message: newRecommendations.map((item) => item.name).join('\n'),
+      acceptTitle: '安装',
+      cancelTitle: '不安装',
+    );
+    if (install == null) return;
+    if (!install) {
+      try {
+        await OnboardingPreferences.shared.declineRecommendations(
+          newRecommendations,
+        );
+      } catch (error) {
+        _logger.w('Could not persist declined recommendations', error: error);
+      }
+      return;
+    }
+
+    final successfulNames = <String>[];
+    final successfulPackages = <String>[];
+    for (final item in newRecommendations) {
+      if (!mounted) break;
+      final url = item.resolvedDownloadURL;
+      if (url == null) {
+        _logger.e(
+          'Recommended module has an invalid download URL: ${item.package}',
+        );
+        continue;
+      }
+      try {
+        await _sourceUpdateClient.downloadAndInstall(
+          url,
+          expectedPackageName: item.package,
+          store: _sourceModuleStore,
+        );
+        successfulNames.add(item.name);
+        successfulPackages.add(item.package);
+      } catch (error) {
+        _logger.e(
+          "Recommended module install failed for '${item.package}'",
+          error: error,
+        );
+      }
+    }
+    if (successfulNames.isNotEmpty) {
+      if (mounted) _sourcesController.reloadSources();
+      try {
+        await OnboardingPreferences.shared.markRecommendationsInstalled(
+          successfulPackages,
+        );
+      } catch (error) {
+        _logger.w('Could not update installed recommendations', error: error);
+      }
+      if (mounted) {
+        await _waitForDismissal(
+          title: '推荐模块安装完成',
+          message: successfulNames.join('\n'),
+        );
+      }
+    }
+  }
+
+  Future<bool?> _waitForChoice({
+    required String title,
+    required String message,
+    required String acceptTitle,
+    required String cancelTitle,
+  }) async {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return null;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    return GlassDialog.show<bool>(
+      context: context,
+      title: title,
+      message: message,
+      actions: [
+        GlassDialogAction(
+          label: cancelTitle,
+          onPressed: () => navigator.pop(false),
+        ),
+        GlassDialogAction(
+          label: acceptTitle,
+          isPrimary: true,
+          onPressed: () => navigator.pop(true),
+        ),
+      ],
+    );
+  }
+
+  Future<bool> _waitForDismissal({
+    required String title,
+    required String message,
+  }) async {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return false;
+    final navigator = Navigator.of(context, rootNavigator: true);
+    await GlassDialog.show<void>(
+      context: context,
+      title: title,
+      message: message,
+      actions: [
+        GlassDialogAction(
+          label: '好',
+          isPrimary: true,
+          onPressed: () => navigator.pop(),
+        ),
+      ],
+    );
+    return true;
   }
 
   Future<Map<String, InstalledPresetModuleInfo>>

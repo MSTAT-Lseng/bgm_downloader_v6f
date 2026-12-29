@@ -25,6 +25,7 @@ Manages installed `.zip` search source modules on device:
 - `lib/modules/BgmSourceModule/src/SourceModuleModels.dart` — `SourceCapabilitySummary`, `SourceSignatureMode`, `InstalledSourceRecord`, `SourceInstallOutcome`, `SourceStorageUsageSummary`, `SourceRemoteUpdateManifest`, `SourceUpdateCheckResult`.
 - `lib/modules/BgmSourceModule/src/SourceModuleStore.dart` — file-backed store managing `index.json`, `Packages/`, `Icons/`, and `SourceParserSession` instantiation.
 - `lib/modules/BgmSourceModule/src/SourceUpdateClient.dart` — remote `.zip` downloader and `updateUrl` YAML update checker/installer.
+- `lib/modules/BgmSourceModule/src/SourceLaunchUpdates.dart` — `SourceLaunchUpdate` model and `SourceUpdateClient` extension for sampled launch checks and sequential silent updates.
 - `lib/modules/BgmSourceModule/src/SourceIconLoader.dart` — local/remote icon loader with downsampling and memory caching.
 - `lib/modules/BgmSourceModule/src/SourceModuleTile.dart` — single-column source row with icon, metadata, capability badges, and enable switch.
 - `lib/modules/BgmSourceModule/src/SourceManagementPage.dart` — entry page for the `源` tab (import menu, reorder mode, swipe actions, empty state).
@@ -69,6 +70,9 @@ Manages installed `.zip` search source modules on device:
   - `downloadAndInstall(from:, expectedPackageName:, in:)` — downloads a remote `.zip`, verifies its cryptographic signature (when signed) and optional `expectedPackageName`, and installs/updates it via `SourceModuleStore` (enforcing publisher signature pinning on upgrades).
   - `checkForUpdate(for:, currentParserVersion:)`
   - `performUpdate(for:, using:, in:)`
+  - `SourceLaunchUpdate` retains a checked installed record and remote manifest.
+  - `checkForLaunchUpdates(installed, random:)` samples up to five installed sources that declare `updateURL` (including disabled sources); failures are logged and omitted, and results are sorted by `sortOrder`.
+  - `performLaunchUpdates(updates, store:, isCancelled:)` sequentially applies confirmed updates and returns successful records.
 - `SourceManagementPage(store, updateClient, onInstallRecommendedSources)` — root UI for the `源` tab; exposes `reloadSources()` and `importSource(fromLocalFileURL:)`. When `onInstallRecommendedSources` is provided, the add menu and empty-state action sheet include "安装推荐模块".
 - `SourceDetailPage(record, store, updateClient, onDidUpdateRecord, onDidUninstall)` — detail and maintenance UI for one installed source.
 - `SourceWatchSheet(keyword, store)` — watch flow entry, presented by the app layer as a bottom sheet with a grabber and a close button. The app layer injects the shared source store and subject display title through `onWatchTapped`; no dependency on `BgmSubjectDetail` is introduced. `onSelectResult` supplies the existing `SourceParserSession` and selected `SourceSearchItem`, and `onOpenWebView` supplies the in-app WebView page when a source falls back to WebView during search; the app layer dismisses the source sheet and pushes the destination on the detail screen's navigation stack. Without host callbacks, the sheet presents playback or the in-app WebView full-screen instead of inside the draggable sheet.

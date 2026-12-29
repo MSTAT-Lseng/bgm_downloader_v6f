@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import 'OnboardingPreferences.dart';
 import 'OnboardingPresetModulesPage.dart';
 import 'PresetModuleClient.dart';
 import 'PresetModuleModels.dart';
@@ -51,6 +52,7 @@ Future<T?> showModulesSheet<T>(
 }
 
 class PresetModulesSheet extends StatelessWidget {
+  final OnboardingPreferences preferences;
   final PresetModuleClient? catalogClient;
   final InstalledPresetModulesProvider installedModulesProvider;
   final PresetModuleInstaller installModule;
@@ -58,6 +60,7 @@ class PresetModulesSheet extends StatelessWidget {
 
   const PresetModulesSheet({
     super.key,
+    this.preferences = OnboardingPreferences.shared,
     this.catalogClient,
     required this.installedModulesProvider,
     required this.installModule,
@@ -91,6 +94,7 @@ class PresetModulesSheet extends StatelessWidget {
           ),
           Expanded(
             child: OnboardingPresetModulesPage(
+              preferences: preferences,
               catalogClient: catalogClient,
               installedModulesProvider: installedModulesProvider,
               installModule: installModule,

@@ -165,6 +165,73 @@ void main() {
     expect(await preferences.hasCompletedOnboarding, isFalse);
   });
 
+  test('tracks recommended catalog baseline, declines, and installs', () async {
+    const preferences = OnboardingPreferences.shared;
+    final first = PresetModuleCatalog(
+      stable: [
+        PresetModuleItem.fromJson({
+          ..._source,
+          'name': '旧源',
+          'package': 'old',
+          'versionName': '1',
+          'versionCode': 1,
+          'download': 'https://example.com/old.zip',
+        }),
+      ],
+    );
+    expect(
+      await preferences.newRecommendations(
+        catalog: first,
+        installedPackages: const {},
+      ),
+      isEmpty,
+    );
+
+    final secondNew = PresetModuleItem.fromJson({
+      ..._source,
+      'name': '新源',
+      'package': 'new',
+      'versionName': '1',
+      'versionCode': 1,
+      'download': 'https://example.com/new.zip',
+    });
+    final second = PresetModuleCatalog(stable: [...first.stable, secondNew]);
+    expect(
+      (await preferences.newRecommendations(
+        catalog: second,
+        installedPackages: const {},
+      )).map((item) => item.package),
+      ['new'],
+    );
+    await preferences.declineRecommendations([secondNew]);
+
+    final thirdNewer = PresetModuleItem.fromJson({
+      ..._source,
+      'name': '又一源',
+      'package': 'newer',
+      'versionName': '1',
+      'versionCode': 1,
+      'download': 'https://example.com/newer.zip',
+    });
+    final third = PresetModuleCatalog(stable: [...second.stable, thirdNewer]);
+    expect(
+      (await preferences.filteredNewRecommendations(
+        catalog: third,
+        installedPackages: const {},
+      )).map((item) => item.package),
+      ['newer'],
+    );
+
+    await preferences.markRecommendationsInstalled(['newer']);
+    expect(
+      await preferences.filteredNewRecommendations(
+        catalog: third,
+        installedPackages: const {},
+      ),
+      isEmpty,
+    );
+  });
+
   testWidgets('blocks back and allows skipping even when the catalog fails', (
     tester,
   ) async {

@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -214,6 +215,142 @@ sha256: "$v2Hash"
         expect(outcome.record.versionCode, 2);
       },
     );
+
+    test('samples up to five sources for launch updates and applies them sequentially', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'bgm_mod_launch_upd_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final store = SourceModuleStore(
+        rootDirectory: Directory('${tempDir.path}/modules'),
+        storageRegistry: SourceStorageRegistry(
+          directory: Directory('${tempDir.path}/storage'),
+        ),
+      );
+
+      final v2Archives = <String, Uint8List>{};
+      final records = <InstalledSourceRecord>[];
+      for (var i = 0; i < 6; i++) {
+        final pkg = 'com.example.launch$i';
+        final v1 = _buildSourceZip(
+          packageName: pkg,
+          name: 'Launch $i',
+          versionName: '1.0.0',
+          versionCode: 1,
+        );
+        final outcome = await store.installOrUpdate(v1);
+        v2Archives[pkg] = _buildSourceZip(
+          packageName: pkg,
+          name: 'Launch $i',
+          versionName: '2.0.0',
+          versionCode: 2,
+        );
+        records.add(
+          InstalledSourceRecord(
+            packageName: pkg,
+            name: outcome.record.name,
+            versionName: outcome.record.versionName,
+            versionCode: outcome.record.versionCode,
+            compatibleParserVersion: outcome.record.compatibleParserVersion,
+            description: outcome.record.description,
+            developer: outcome.record.developer,
+            signatureMode: outcome.record.signatureMode,
+            updateURL: Uri.parse('https://example.com/$pkg/update.yaml'),
+            capabilities: outcome.record.capabilities,
+            archiveFileName: outcome.record.archiveFileName,
+            // Include disabled sources in launch sampling.
+            isEnabled: i.isEven,
+            sortOrder: i,
+            installedAt: outcome.record.installedAt,
+            updatedAt: outcome.record.updatedAt,
+          ),
+        );
+      }
+
+      // Source without updateURL must be skipped before sampling.
+      final noUpdateRecord = InstalledSourceRecord(
+        packageName: 'com.example.noupdate',
+        name: 'No Update',
+        versionName: '1.0.0',
+        versionCode: 1,
+        compatibleParserVersion: '^1.0.0',
+        description: '',
+        developer: 'Test Dev',
+        signatureMode: SourceSignatureMode.unsigned,
+        capabilities: records.first.capabilities,
+        archiveFileName: 'com.example.noupdate.zip',
+        isEnabled: true,
+        sortOrder: 99,
+        installedAt: records.first.installedAt,
+        updatedAt: records.first.updatedAt,
+      );
+
+      final checkedPackages = <String>[];
+      final client = SourceUpdateClient(
+        fetcher: ({required url, required headers, required timeout}) async {
+          final pkg = url.pathSegments.first;
+          if (url.path.endsWith('.yaml')) {
+            checkedPackages.add(pkg);
+            if (pkg == 'com.example.launch1') {
+              return SourceUpdateHTTPResponse(
+                statusCode: 500,
+                finalURL: url,
+                data: Uint8List(0),
+              );
+            }
+            final yaml =
+                '''
+packageName: $pkg
+versionName: "2.0.0"
+versionCode: 2
+downloadUrl: "https://example.com/$pkg/v2.zip"
+''';
+            return SourceUpdateHTTPResponse(
+              statusCode: 200,
+              finalURL: url,
+              data: Uint8List.fromList(utf8.encode(yaml)),
+            );
+          }
+          if (pkg == 'com.example.launch2') {
+            return SourceUpdateHTTPResponse(
+              statusCode: 500,
+              finalURL: url,
+              data: Uint8List(0),
+            );
+          }
+          return SourceUpdateHTTPResponse(
+            statusCode: 200,
+            finalURL: url,
+            data: v2Archives[pkg]!,
+          );
+        },
+      );
+
+      final updates = await client.checkForLaunchUpdates([
+        ...records,
+        noUpdateRecord,
+      ], random: math.Random(0));
+      expect(checkedPackages, hasLength(5));
+      expect(checkedPackages, isNot(contains('com.example.noupdate')));
+      expect(
+        updates.map((u) => u.installed.packageName),
+        isNot(contains('com.example.launch1')),
+      );
+      for (var i = 1; i < updates.length; i++) {
+        expect(
+          updates[i].installed.sortOrder,
+          greaterThan(updates[i - 1].installed.sortOrder),
+        );
+      }
+
+      final updated = await client.performLaunchUpdates(updates, store: store);
+      expect(
+        updated.map((r) => r.packageName),
+        isNot(contains('com.example.launch2')),
+      );
+      expect(updated.every((r) => r.versionCode == 2), isTrue);
+    });
   });
 
   group('WebViewProgressController', () {

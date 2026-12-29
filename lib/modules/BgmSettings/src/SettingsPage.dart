@@ -86,6 +86,8 @@ class _SettingsPageState extends State<SettingsPage> {
   bool _isCheckingUpdate = false;
   bool? _autoCheckEnabled;
   bool _isSavingAutoCheck = false;
+  bool? _moduleCheckEnabled;
+  bool _isSavingModuleCheck = false;
   bool _isLoggingEnabled = true;
   int _retentionHours = LogRetentionPolicy.defaultAgeHours;
   int _loggingToggleGeneration = 0;
@@ -99,6 +101,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _syncLogState();
     unawaited(_loadInstalledVersion());
     unawaited(_loadAutoCheckPreference());
+    unawaited(_loadModuleCheckPreference());
   }
 
   @override
@@ -117,7 +120,10 @@ class _SettingsPageState extends State<SettingsPage> {
     if (oldWidget.updatePreferences != widget.updatePreferences) {
       _autoCheckEnabled = null;
       _isSavingAutoCheck = false;
+      _moduleCheckEnabled = null;
+      _isSavingModuleCheck = false;
       unawaited(_loadAutoCheckPreference());
+      unawaited(_loadModuleCheckPreference());
     }
   }
 
@@ -259,6 +265,9 @@ class _SettingsPageState extends State<SettingsPage> {
     });
     try {
       await preferences.setAutoCheckEnabled(enabled);
+      _logger.i(
+        'Automatic update check ${enabled ? 'enabled' : 'disabled'} from Settings',
+      );
     } catch (error) {
       _logger.w('Cannot save auto-check preference', error: error);
       if (!mounted || preferences != widget.updatePreferences) return;
@@ -271,6 +280,48 @@ class _SettingsPageState extends State<SettingsPage> {
     } finally {
       if (mounted && preferences == widget.updatePreferences) {
         setState(() => _isSavingAutoCheck = false);
+      }
+    }
+  }
+
+  Future<void> _loadModuleCheckPreference() async {
+    final preferences = widget.updatePreferences;
+    var enabled = true;
+    try {
+      enabled = await preferences.isModuleCheckEnabled;
+    } catch (error) {
+      _logger.w('Cannot read module-check preference', error: error);
+    }
+    if (mounted && preferences == widget.updatePreferences) {
+      setState(() => _moduleCheckEnabled = enabled);
+    }
+  }
+
+  Future<void> _setModuleCheckEnabled(bool enabled) async {
+    if (_isSavingModuleCheck || _moduleCheckEnabled == enabled) return;
+    final preferences = widget.updatePreferences;
+    final previous = _moduleCheckEnabled;
+    setState(() {
+      _moduleCheckEnabled = enabled;
+      _isSavingModuleCheck = true;
+    });
+    try {
+      await preferences.setModuleCheckEnabled(enabled);
+      _logger.i(
+        'Module update check ${enabled ? 'enabled' : 'disabled'} from Settings',
+      );
+    } catch (error) {
+      _logger.w('Cannot save module-check preference', error: error);
+      if (!mounted || preferences != widget.updatePreferences) return;
+      setState(() => _moduleCheckEnabled = previous);
+      await AppUpdateAlert.simple(
+        context,
+        title: '操作失败',
+        message: '无法保存检查模块更新设置，请稍后重试。',
+      );
+    } finally {
+      if (mounted && preferences == widget.updatePreferences) {
+        setState(() => _isSavingModuleCheck = false);
       }
     }
   }
@@ -599,11 +650,30 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     title: const Text('自动检查更新'),
                     titleStyle: rowTitle,
-                    trailing: GlassSwitch(
-                      value: _autoCheckEnabled ?? true,
-                      onChanged: _autoCheckEnabled == null || _isSavingAutoCheck
-                          ? null
-                          : _setAutoCheckEnabled,
+                    trailing: Semantics(
+                      hint: '开启后每次启动检查一次应用更新',
+                      child: GlassSwitch(
+                        value: _autoCheckEnabled ?? true,
+                        onChanged:
+                            _autoCheckEnabled == null || _isSavingAutoCheck
+                            ? null
+                            : _setAutoCheckEnabled,
+                      ),
+                    ),
+                  ),
+                  GlassListTile(
+                    leading: Icon(CupertinoIcons.cube_box, color: systemBlue),
+                    title: const Text('检查模块更新'),
+                    titleStyle: rowTitle,
+                    trailing: Semantics(
+                      hint: '开启后每次启动检查最多五个搜索源的更新和新增推荐模块',
+                      child: GlassSwitch(
+                        value: _moduleCheckEnabled ?? true,
+                        onChanged:
+                            _moduleCheckEnabled == null || _isSavingModuleCheck
+                            ? null
+                            : _setModuleCheckEnabled,
+                      ),
                     ),
                   ),
                   if (showClearWebViewCache)

@@ -10,11 +10,13 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'BgmOnboarding.dart';
 import 'OnboardingInfoPage.dart';
 import 'OnboardingInstallProgressSheet.dart';
+import 'OnboardingPreferences.dart';
 import 'PresetModuleClient.dart';
 import 'PresetModuleModels.dart';
 import 'PresetModuleTile.dart';
 
 class OnboardingPresetModulesPage extends StatefulWidget {
+  final OnboardingPreferences preferences;
   final PresetModuleClient? catalogClient;
   final InstalledPresetModulesProvider installedModulesProvider;
   final PresetModuleInstaller installModule;
@@ -23,6 +25,7 @@ class OnboardingPresetModulesPage extends StatefulWidget {
 
   const OnboardingPresetModulesPage({
     super.key,
+    this.preferences = OnboardingPreferences.shared,
     this.catalogClient,
     required this.installedModulesProvider,
     required this.installModule,
@@ -82,6 +85,23 @@ class _PresetModulesState extends State<OnboardingPresetModulesPage> {
           : await _client.fetchCatalog(cancelToken: _cancelToken);
       final installed = await installedFuture;
       if (!mounted) return;
+      if (!installedOnly) {
+        try {
+          if (_standalone) {
+            await widget.preferences.establishBaselineIfNeeded(catalog);
+          } else {
+            await widget.preferences.rememberRecommendations(
+              catalog.allModules,
+            );
+          }
+        } catch (error) {
+          BgmOnboarding.logger.w(
+            'Could not save recommended module baseline',
+            error: error,
+          );
+        }
+        if (!mounted) return;
+      }
       setState(() {
         _catalog = catalog;
         _installed = installed;

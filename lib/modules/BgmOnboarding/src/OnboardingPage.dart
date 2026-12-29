@@ -119,6 +119,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
                       ),
                     ),
                     OnboardingPresetModulesPage(
+                      preferences: widget.preferences,
                       catalogClient: widget.catalogClient,
                       installedModulesProvider: widget.installedModulesProvider,
                       installModule: widget.installModule,

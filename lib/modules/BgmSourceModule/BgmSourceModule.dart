@@ -5,6 +5,7 @@ export 'src/BgmSourceModule.dart';
 export 'src/SourceBrowserPage.dart';
 export 'src/SourceDetailPage.dart';
 export 'src/SourceIconLoader.dart';
+export 'src/SourceLaunchUpdates.dart';
 export 'src/SourceManagementPage.dart';
 export 'src/SourceModuleError.dart';
 export 'src/SourceModuleModels.dart';

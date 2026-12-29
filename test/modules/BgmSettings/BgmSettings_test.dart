@@ -54,12 +54,34 @@ void main() {
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(await AppUpdatePreferences.shared.isAutoCheckEnabled, isFalse);
+      expect(await AppUpdatePreferences.shared.isModuleCheckEnabled, isTrue);
+      final moduleToggle = _switchFor('检查模块更新');
+      expect(tester.widget<GlassSwitch>(moduleToggle).value, isTrue);
+      await tester.tap(moduleToggle);
+      await tester.pumpAndSettle();
+      expect(await AppUpdatePreferences.shared.isModuleCheckEnabled, isFalse);
+      expect(await AppUpdatePreferences.shared.isAutoCheckEnabled, isFalse);
       expect(find.text('日志'), findsOneWidget);
       expect(find.text('启用日志'), findsOneWidget);
       expect(find.text('查看日志'), findsOneWidget);
       expect(find.text('日志保留'), findsOneWidget);
     },
   );
+
+  test('launch checks default on and persist independently', () async {
+    const preferences = AppUpdatePreferences.shared;
+    expect(await preferences.isAutoCheckEnabled, isTrue);
+    expect(await preferences.isModuleCheckEnabled, isTrue);
+
+    await preferences.setModuleCheckEnabled(false);
+    expect(await preferences.isModuleCheckEnabled, isFalse);
+    expect(await preferences.isAutoCheckEnabled, isTrue);
+
+    await preferences.setAutoCheckEnabled(false);
+    await preferences.setModuleCheckEnabled(true);
+    expect(await preferences.isModuleCheckEnabled, isTrue);
+    expect(await preferences.isAutoCheckEnabled, isFalse);
+  });
 
   testWidgets('manual check disables repeat taps and opens the confirmed URL', (
     tester,
