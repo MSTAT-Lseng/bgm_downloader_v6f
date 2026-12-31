@@ -1,6 +1,7 @@
 // BgmImportExport
 // Versioned archive schema and per-section import results.
 
+import '../../BgmCore/BgmCore.dart';
 import '../../BgmFavorite/BgmFavorite.dart';
 import '../../BgmURLRewrite/BgmURLRewrite.dart';
 import 'BgmImportExport.dart';
@@ -14,10 +15,14 @@ abstract final class ImportExportFormat {
   static const sourcesDirectoryName = 'sources';
   static const urlRewriteDirectoryName = 'url-rewrite';
   static const urlRewriteFileName = 'rules.json';
+  static const playbackDirectoryName = 'playback';
+  static const playbackPreferencesFileName = 'preferences.json';
   static const defaultFavoritesPath =
       '$favoritesDirectoryName/$favoritesFileName';
   static const defaultURLRewritePath =
       '$urlRewriteDirectoryName/$urlRewriteFileName';
+  static const defaultPlaybackPreferencesPath =
+      '$playbackDirectoryName/$playbackPreferencesFileName';
 
   // Swift's ISO-8601 decoder expects whole seconds.
   static String timestamp(DateTime value) =>
@@ -51,6 +56,7 @@ final class ImportExportManifest {
   final String? favoritesFile;
   final List<ExportedSourceDescriptor> sources;
   final String? urlRewriteFile;
+  final String? playbackPreferencesFile;
 
   const ImportExportManifest({
     this.moduleVersion = BgmImportExport.version,
@@ -58,6 +64,7 @@ final class ImportExportManifest {
     this.favoritesFile,
     required this.sources,
     this.urlRewriteFile,
+    this.playbackPreferencesFile,
   });
 
   factory ImportExportManifest.fromJson(Object? json) {
@@ -72,12 +79,14 @@ final class ImportExportManifest {
     final timestamp = ImportExportFormat.parseTimestamp(json['exported_at']);
     final favorites = json['favorites_file'];
     final rules = json['url_rewrite_file'];
+    final playback = json['playback_preferences_file'];
     final sources = json['sources'];
     if (module is! String ||
         timestamp == null ||
         sources is! List ||
         favorites is! String? ||
-        rules is! String?) {
+        rules is! String? ||
+        playback is! String?) {
       throw const ImportExportError.malformedManifest('清单字段缺失或类型错误。');
     }
     return ImportExportManifest(
@@ -88,6 +97,7 @@ final class ImportExportManifest {
           .map(ExportedSourceDescriptor.fromJson)
           .toList(growable: false),
       urlRewriteFile: rules,
+      playbackPreferencesFile: playback,
     );
   }
 
@@ -96,6 +106,8 @@ final class ImportExportManifest {
     if (favoritesFile != null) 'favorites_file': favoritesFile,
     'format_version': ImportExportFormat.currentVersion,
     'module_version': moduleVersion,
+    if (playbackPreferencesFile != null)
+      'playback_preferences_file': playbackPreferencesFile,
     'sources': sources,
     if (urlRewriteFile != null) 'url_rewrite_file': urlRewriteFile,
   };
@@ -159,10 +171,19 @@ enum ImportExportPayloadKind {
   favoritesFile,
   searchSourceArchive,
   urlRewriteRulesFile,
+  playbackPreferencesFile,
 }
+
+typedef PlaybackPreferencesImportSummary = ({
+  LongPressPlaybackRate longPressPlaybackRate,
+  DoubleTapSeekDuration doubleTapSeekDuration,
+  bool didChange,
+});
 
 typedef FavoritesImportOutcome = ImportSectionOutcome<FavoriteImportSummary>;
 typedef URLRewriteImportOutcome = ImportSectionOutcome<URLRewriteImportSummary>;
+typedef PlaybackPreferencesImportOutcome =
+    ImportSectionOutcome<PlaybackPreferencesImportSummary>;
 
 /// An omitted section has neither a summary nor an error message.
 final class ImportSectionOutcome<T extends Object> {
@@ -243,17 +264,21 @@ final class ImportExportResult {
   final FavoritesImportOutcome favorites;
   final List<SourceImportOutcome> sources;
   final URLRewriteImportOutcome urlRewrite;
+  final PlaybackPreferencesImportOutcome playbackPreferences;
 
   ImportExportResult({
     required this.payloadKind,
     this.favorites = const FavoritesImportOutcome.notPresent(),
     List<SourceImportOutcome> sources = const [],
     this.urlRewrite = const URLRewriteImportOutcome.notPresent(),
+    this.playbackPreferences =
+        const PlaybackPreferencesImportOutcome.notPresent(),
   }) : sources = List.unmodifiable(sources);
 
   bool get hasFailures =>
       favorites.isFailure ||
       urlRewrite.isFailure ||
+      playbackPreferences.isFailure ||
       sources.any((source) => source.isFailure);
 
   bool get didChangeContent {
@@ -261,6 +286,7 @@ final class ImportExportResult {
     return (summary != null &&
             (summary.inserted > 0 || summary.overwritten > 0)) ||
         urlRewrite.summary?.didChange == true ||
+        playbackPreferences.summary?.didChange == true ||
         sources.any((source) => source.didChange);
   }
 
@@ -303,6 +329,17 @@ final class ImportExportResult {
       }
     } else if (urlRewrite.message case final message?) {
       lines.add('URL 重写导入失败：$message');
+    }
+
+    if (playbackPreferences.summary case final summary?) {
+      lines.add(
+        summary.didChange
+            ? '播放设置：长按播放倍速 ${summary.longPressPlaybackRate.displayTitle}，'
+                  '双击快进时长 ${summary.doubleTapSeekDuration.displayTitle}'
+            : '播放设置：与本地一致，无需更新',
+      );
+    } else if (playbackPreferences.message case final message?) {
+      lines.add('播放设置导入失败：$message');
     }
     return lines.isEmpty ? '压缩包中没有可导入的内容' : lines.join('\n');
   }

@@ -3,9 +3,8 @@
 ## Status
 
 The file-based backend and the Android Settings integration are implemented.
-The app injects its existing favorite, source and URL rewrite stores into the
-coordinator. Settings actions remain host-provided so this module does not own
-the Settings UI.
+The app supplies its favorite, source and URL rewrite stores and uses the
+shared playback preferences. Settings actions remain host-provided.
 
 ## Public API
 
@@ -17,6 +16,7 @@ final service = ImportExportService(
   favoriteStore: favorites,
   sourceModuleStore: sources,
   urlRewriteStore: URLRewriteStore.shared,
+  playbackPreferences: PlaybackPreferences.shared,
 );
 
 final File backup = await service.exportArchive(to: directory);
@@ -30,7 +30,7 @@ dialogs, and invokes `onImportFinished` after a successful import run.
 All stores and the `now` clock are optional. `exportArchive` defaults to the
 app's temporary directory and returns the completed file. `importPayload`
 identifies the format by content and returns `payloadKind`, `favorites`,
-`sources`, `urlRewrite`, `hasFailures`, `didChangeContent` and a Chinese
+`sources`, `urlRewrite`, `playbackPreferences`, `hasFailures`, `didChangeContent` and a Chinese
 `summaryMessage`. Keeping or skipping every record leaves `didChangeContent`
 false.
 
@@ -38,16 +38,18 @@ false.
 
 Version 1 uses the same snake_case JSON fields and whole-second UTC timestamps
 as `bgm_downloader_v6i`. An empty favorites or rules section is omitted from
-both the manifest and the ZIP. The manifest always contains `sources`.
+both the manifest and the ZIP. New exports always include `sources` and
+`playback_preferences_file`, even when both gestures use their defaults.
 
 ```
-import-export.json          format_version, module_version, exported_at, favorites_file, sources, url_rewrite_file
+import-export.json          format_version, module_version, exported_at, favorites_file, sources, url_rewrite_file, playback_preferences_file
 favorites/favorites.json    JSON array of FavoriteEntry
 sources/<package>.zip       original installed source package bytes
 url-rewrite/rules.json      JSON array of URLRewriteRule
+playback/preferences.json   JSON object with long_press_playback_rate and double_tap_seek_seconds
 ```
 
-Each payload also works as a standalone file. A full archive may be wrapped
+The Settings file picker accepts standalone JSON payloads and ZIPs. A full archive may be wrapped
 in one top-level folder. Source storage and cookies are excluded. A failed
 export, including an unreadable installed source, never publishes a partial ZIP.
 
@@ -63,9 +65,13 @@ export, including an unreadable installed source, never publishes a partial ZIP.
 - `URLRewriteStore.importRules` inserts unknown names as user rules at the top
   in archive order, skips built-ins, and updates user rules in place only for
   higher versions. Invalid patterns, names, versions and duplicates are counted.
+- Both playback numbers must match the [supported options](BgmCore.md).
+  A missing or invalid referenced file fails only the playback section.
+  Older backups without `playback_preferences_file` leave both settings intact.
+  Reimporting the same pair reports no change.
 - An invalid or unsupported manifest produces a failed result before any
   store changes. After a valid manifest, failures are reported separately for
-  favorites, each source and URL rewrite rules. Standalone file read errors,
+  favorites, each source, URL rewrite rules and playback preferences. Standalone file read errors,
   unrecognized payloads and unsafe or damaged archives throw `ImportExportError`.
 
 ## ZIP handling and validation

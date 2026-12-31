@@ -1,9 +1,10 @@
 // BgmSettings
-// Widget tests for updates, miscellaneous settings, and logging.
+// Widget tests for updates, playback, miscellaneous settings, and logging.
 
 import 'dart:async';
 import 'dart:io';
 
+import 'package:bgm_downloader/modules/BgmCore/BgmCore.dart';
 import 'package:bgm_downloader/modules/BgmLogger/BgmLogger.dart';
 import 'package:bgm_downloader/modules/BgmSettings/BgmSettings.dart';
 import 'package:flutter/services.dart';
@@ -204,7 +205,7 @@ void main() {
     },
   );
 
-  testWidgets('groups update controls between import/export and misc', (
+  testWidgets('groups updates and playback between import/export and misc', (
     tester,
   ) async {
     final store = LogFileStore(directory: tempDir);
@@ -239,13 +240,65 @@ void main() {
     );
     final updateTop = tester.getTopLeft(find.text('更新')).dy;
     expect(tester.getTopLeft(find.text('导入导出')).dy, lessThan(updateTop));
-    expect(tester.getTopLeft(find.text('杂项')).dy, greaterThan(updateTop));
+    final playbackTop = tester.getTopLeft(find.text('播放')).dy;
+    expect(playbackTop, greaterThan(updateTop));
+    expect(tester.getTopLeft(find.text('杂项')).dy, greaterThan(playbackTop));
     expect(find.text('清理 WebView 缓存'), findsNothing);
     await tester.ensureVisible(find.text('URL 重写'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('URL 重写'));
     await tester.pump();
     expect(openedURLRewrite, isTrue);
+  });
+
+  testWidgets('playback menus save selections and reflect imported values', (
+    tester,
+  ) async {
+    final store = LogFileStore(directory: tempDir);
+    addTearDown(store.dispose);
+    final playback = PlaybackPreferences();
+    addTearDown(playback.dispose);
+    await playback.prepare();
+    await tester.pumpWidget(
+      _wrapTestApp(
+        SettingsPage(logStore: store, playbackPreferences: playback),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2 倍'), findsOneWidget);
+    expect(find.text('10 秒'), findsOneWidget);
+
+    Future<void> choose(String row, List<String> labels, String choice) async {
+      await tester.ensureVisible(find.text(row));
+      await tester.pumpAndSettle();
+      final menu = tester.widget<GlassMenu>(
+        find.widgetWithText(GlassMenu, row),
+      );
+      final items = menu.items.whereType<GlassMenuItem>();
+      expect(items.map((item) => item.title), labels);
+      expect(
+        items.where((item) => item.semanticsSelected == true),
+        hasLength(1),
+      );
+      await tester.tap(find.text(row));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(choice).hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.text(choice), findsOneWidget);
+    }
+
+    await choose('长按播放倍速', ['1.5 倍', '2 倍', '3 倍'], '3 倍');
+    await choose('双击快进时长', ['10 秒', '20 秒', '30 秒', '45 秒', '90 秒'], '45 秒');
+    expect(playback.longPressPlaybackRate, LongPressPlaybackRate.x3);
+    expect(playback.doubleTapSeekDuration, DoubleTapSeekDuration.seconds45);
+
+    await playback.update(
+      longPressPlaybackRate: LongPressPlaybackRate.x1_5,
+      doubleTapSeekDuration: DoubleTapSeekDuration.seconds90,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1.5 倍'), findsOneWidget);
+    expect(find.text('90 秒'), findsOneWidget);
   });
 
   testWidgets(

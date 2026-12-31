@@ -15,6 +15,11 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await BgmLogger.prepareStorage();
   await AppUpdatePreferences.shared.prepare();
+  try {
+    await PlaybackPreferences.shared.prepare();
+  } catch (error) {
+    BgmLogger.shared.w('Cannot load playback preferences', error: error);
+  }
   await URLRewriteStore.shared.prepare();
   URLRewriteCenter.install(URLRewriteStore.shared);
   await SystemProxyManager.install();

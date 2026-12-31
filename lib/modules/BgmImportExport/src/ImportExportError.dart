@@ -38,7 +38,7 @@ final class ImportExportError implements Exception {
   String get errorDescription => switch (kind) {
     ImportExportErrorKind.fileReadFailed => '读取文件失败：$detail',
     ImportExportErrorKind.unsupportedPayload =>
-      '无法识别文件“$detail”，请选择导入导出压缩包、收藏文件、搜索源压缩包或 URL 重写规则文件。',
+      '无法识别文件“$detail”，请选择导入导出压缩包、收藏文件、搜索源压缩包、URL 重写规则文件或播放设置文件。',
     ImportExportErrorKind.unreadableArchive => '无法打开压缩包：$detail',
     ImportExportErrorKind.malformedManifest => '导入导出清单文件无效：$detail',
     ImportExportErrorKind.unsupportedFormatVersion => '不支持的导入导出格式版本：$version。',

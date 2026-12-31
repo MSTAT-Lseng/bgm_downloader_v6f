@@ -38,7 +38,7 @@ lib/app  ->  feature modules  ->  BgmCore / BgmLogger
 | BgmSourceParser | Search source ZIP/YAML/JS parser engine | [BgmSourceParser.md](BgmSourceParser.md) |
 | BgmSourceModule | Search source management | [BgmSourceModule.md](BgmSourceModule.md) |
 | BgmSettings | App settings | [BgmSettings.md](BgmSettings.md) |
-| BgmImportExport | File-based import and export of favorites, search sources and URL rewrite rules | [BgmImportExport.md](BgmImportExport.md) |
+| BgmImportExport | File-based import and export of favorites, search sources, URL rewrite rules and playback preferences | [BgmImportExport.md](BgmImportExport.md) |
 | BgmURLRewrite | URL rewrite rule store, engine, and management UI | [BgmURLRewrite.md](BgmURLRewrite.md) |
 | BgmOnboarding | First-launch onboarding sheet and preset module catalog | [BgmOnboarding.md](BgmOnboarding.md) |
 

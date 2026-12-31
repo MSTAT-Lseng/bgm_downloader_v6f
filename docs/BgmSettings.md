@@ -2,14 +2,17 @@
 
 ## Status
 
-`SettingsPage` includes app information, manual and automatic update checks,
-miscellaneous tools, import/export actions, and logging controls. The official website link and open-source group.
+`SettingsPage` includes app information, import/export actions, update checks,
+playback preferences, miscellaneous tools, logging controls and open-source notices.
 
 ## Responsibility
 
 The `关于应用` group shows the installed version, build number, and official website link.
 The `更新` group follows `导入导出` when available, or `关于应用` otherwise.
 It lists "检查更新", "自动检查更新", and "检查模块更新" in that order.
+The next group, `播放`, shows "长按播放倍速" and "双击快进时长". Each row opens
+a menu with the current option checked. Settings and the native player observe
+the same [playback preferences](BgmCore.md), including changes from imports.
 The optional `杂项` group contains "URL 重写" and "清理 WebView 缓存".
 The Logs group controls logging, the log viewer, export, and retention in hours.
 
@@ -38,7 +41,7 @@ The Logs group controls logging, the log viewer, export, and retention in hours.
 
 ## Public API
 
-- `SettingsPage` accepts `updateClient`, `updatePreferences`, and `onOpenExternalURL`.
+- `SettingsPage` accepts `updateClient`, `updatePreferences`, `playbackPreferences` and `onOpenExternalURL`.
   The app shares a client between launch and manual checks so overlapping checks
   use one request. The log viewer uses `logStore` or `LogFileStore.shared`.
 - `SettingsPage.importExportActions` optionally supplies `onExport` and `onImport`

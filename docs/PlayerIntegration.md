@@ -28,12 +28,12 @@ panel matching `bgm_downloader_v6i`'s `BGMSourcePlayerHost`.
   content, screen wake lock (`allowedScreenSleep: false`), responsive status
   overlay (`124px` portrait / `172px` landscape), and deferred controller
   disposal when stopping from fullscreen.
-- **Gestures**: single-tap toggles the bars (waiting for double-tap); holding
-  the video surface for 0.5 seconds temporarily plays at fixed `2×` speed with a
-  top badge (`正在 2 倍速快进`) and restores the selected rate on release,
-  cancellation, pause, completion, backgrounding, or fullscreen transitions;
-  double-tapping the left/right half seeks backward/forward by fixed `10s` with
-  side feedback badges (`10s`). Brightness, volume, and horizontal-pan seek
+- **Gestures** — A single tap toggles the bars. Holding the video for 0.5 seconds
+  applies the configured temporary rate. Release, cancellation, pause, completion,
+  backgrounding or fullscreen transitions restore the selected speed. Double-tapping
+  the left or right half seeks backward or forward by the configured interval.
+  Both player layouts and their feedback badges follow [PlaybackPreferences](BgmCore.md)
+  as Settings or imports change them. Brightness, volume and horizontal-pan seek
   gestures are not implemented.
 
 ## Approved libraries
@@ -55,7 +55,7 @@ No other playback dependency is approved.
 | Cookies | Filtered per source and passed as a `Cookie` header | Must be assembled into the `Cookie` request header for the resolved stream |
 | Picture in Picture | Built into the bridge | Not provided by `chewie`; needs a separate approved plugin |
 | Speed menu | Custom menu in the bridge | Custom `GlassMenu` speed button shown in landscape/fullscreen |
-| Long-press / double-tap | Configurable via Settings | Fixed `2×` long-press and fixed `10s` double-tap seek |
+| Long-press / double-tap | Configurable via Settings | Configurable via Settings, defaulting to 2× and 10 seconds |
 | Pan gestures (brightness / volume / seek) | Implemented in the bridge | Not implemented |
 | Licensing | LGPL-2.1-or-later (FFmpeg) | Permissive (BSD/MIT); no relinking obligation from the player itself |
 

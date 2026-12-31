@@ -2,8 +2,7 @@
 
 ## Status
 
-`URLRewriting` and `URLRewriteCenter` are implemented. `BgmCore` namespace
-remains a placeholder (`TODO`).
+`PlaybackPreferences`, `URLRewriting` and `URLRewriteCenter` are implemented.
 
 ## Responsibility
 
@@ -14,16 +13,21 @@ modules call before outgoing non-WebView requests belongs here.
 ## Structure
 
 - `lib/modules/BgmCore/BgmCore.dart` — module barrel file.
-- `lib/modules/BgmCore/src/BgmCore.dart` — module version constant.
+- `lib/modules/BgmCore/src/PlaybackPreferences.dart` — shared player gesture options and persistence.
 - `lib/modules/BgmCore/src/URLRewriting.dart` — generic URL rewrite hook.
-- `test/modules/BgmCore/` — placeholder tests.
+- `test/modules/BgmCore/` — playback preference tests.
 
 ## Dependencies
 
-None (Dart core only).
+Flutter foundation and `shared_preferences`.
 
-## Planned public API
+## Public API
 
+- `PlaybackPreferences.shared` loads before the first frame. `update` saves
+  the two options together under `BgmCore.playback` and notifies listeners once
+  on change. Invalid local values fall back to the default for each option.
+- `LongPressPlaybackRate` supports 1.5×, 2× (default) and 3×.
+  `DoubleTapSeekDuration` supports 10 (default), 20, 30, 45 and 90 seconds.
 - `URLRewriting` — interface with `rewrittenURL(Uri url) -> Uri`.
 - `URLRewriteCenter` — process-wide hook (`install(...)` and `rewrite(...)`)
   returning the original URL when no rewriter is installed.

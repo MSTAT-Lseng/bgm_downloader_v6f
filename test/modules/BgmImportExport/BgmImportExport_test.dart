@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:bgm_downloader/modules/BgmCore/BgmCore.dart';
 import 'package:bgm_downloader/modules/BgmFavorite/BgmFavorite.dart';
 import 'package:bgm_downloader/modules/BgmImportExport/BgmImportExport.dart';
 import 'package:bgm_downloader/modules/BgmSourceModule/BgmSourceModule.dart';
@@ -15,14 +16,29 @@ import 'package:shared_preferences/shared_preferences.dart';
 final _now = DateTime.utc(2026, 1, 2, 3, 4, 5, 123);
 const _date = '2026-01-02T03:04:05Z';
 
+class _DevicePreferences extends Fake implements SharedPreferences {
+  final _values = <String, String>{};
+
+  @override
+  Object? get(String key) => _values[key];
+
+  @override
+  Future<bool> setString(String key, String value) async {
+    _values[key] = value;
+    return true;
+  }
+}
+
 class _Device {
   final FavoriteStore favorites;
   final SourceModuleStore sources;
   final URLRewriteStore rules;
+  final playback = PlaybackPreferences(preferences: _DevicePreferences());
   late final service = ImportExportService(
     favoriteStore: favorites,
     sourceModuleStore: sources,
     urlRewriteStore: rules,
+    playbackPreferences: playback,
     now: () => _now,
   );
 
@@ -35,6 +51,7 @@ class _Device {
         now: () => _now,
       ) {
     addTearDown(rules.dispose);
+    addTearDown(playback.dispose);
   }
 }
 
@@ -125,6 +142,10 @@ void main() {
       replacementURL: 'new',
       version: 3,
     );
+    await other.playback.update(
+      longPressPlaybackRate: LongPressPlaybackRate.x3,
+      doubleTapSeekDuration: DoubleTapSeekDuration.seconds45,
+    );
     final file = await other.service.exportArchive(to: temp);
     expect(
       file.uri.pathSegments.last,
@@ -142,6 +163,7 @@ void main() {
         'favorites/favorites.json',
         'sources/com.example.alpha.zip',
         'url-rewrite/rules.json',
+        'playback/preferences.json',
       ]),
     );
     expect(jsonDecode(utf8.decode(files['import-export.json']!)), {
@@ -161,6 +183,11 @@ void main() {
         },
       ],
       'url_rewrite_file': 'url-rewrite/rules.json',
+      'playback_preferences_file': 'playback/preferences.json',
+    });
+    expect(jsonDecode(utf8.decode(files['playback/preferences.json']!)), {
+      'long_press_playback_rate': 3,
+      'double_tap_seek_seconds': 45,
     });
     expect(files['sources/com.example.alpha.zip'], alpha);
     expect(jsonDecode(utf8.decode(files['favorites/favorites.json']!)), [
@@ -180,6 +207,12 @@ void main() {
     expect(result.favorites.summary?.inserted, 1);
     expect(result.sources.single, isA<SourceImportInstalled>());
     expect(result.urlRewrite.summary?.inserted, 1);
+    expect(result.playbackPreferences.summary?.didChange, isTrue);
+    expect(device.playback.longPressPlaybackRate, LongPressPlaybackRate.x3);
+    expect(
+      device.playback.doubleTapSeekDuration,
+      DoubleTapSeekDuration.seconds45,
+    );
     expect(await device.favorites.listFavorites(), [favorite]);
     expect((await device.sources.listSources()).single.isEnabled, isFalse);
     expect(
@@ -198,6 +231,7 @@ void main() {
     expect(again.favorites.summary?.keptLocal, 1);
     expect(again.sources.single, isA<SourceImportSkippedUpToDate>());
     expect(again.urlRewrite.summary?.skipped, 1);
+    expect(again.playbackPreferences.summary?.didChange, isFalse);
     expect((await device.sources.listSources()).single.isEnabled, isTrue);
   });
 
@@ -441,25 +475,114 @@ void main() {
     },
   );
 
-  test('empty stores export just the manifest', () async {
+  test('empty stores still export both default playback settings', () async {
     final file = await device.service.exportArchive(to: temp);
     final archive = ZipDecoder().decodeBytes(
       await file.readAsBytes(),
       verify: true,
     );
-    expect(jsonDecode(utf8.decode(archive.single.content)), {
+    final files = {for (final f in archive) f.name: f.content};
+    expect(files, hasLength(2));
+    expect(jsonDecode(utf8.decode(files['import-export.json']!)), {
       'format_version': 1,
       'module_version': '1.0.0',
       'exported_at': _date,
       'sources': [],
+      'playback_preferences_file': 'playback/preferences.json',
+    });
+    expect(jsonDecode(utf8.decode(files['playback/preferences.json']!)), {
+      'long_press_playback_rate': 2,
+      'double_tap_seek_seconds': 10,
     });
     final result = await device.service.importPayload(from: file);
     expect(result.hasFailures, isFalse);
     expect(result.didChangeContent, isFalse);
     expect(result.favorites.isPresent, isFalse);
     expect(result.urlRewrite.isPresent, isFalse);
-    expect(result.summaryMessage, '压缩包中没有可导入的内容');
+    expect(result.summaryMessage, '播放设置：与本地一致，无需更新');
   });
+
+  test('standalone playback values are applied together, once', () async {
+    final payload = _json({
+      'long_press_playback_rate': 1.5,
+      'double_tap_seek_seconds': 90,
+    });
+    var changes = 0;
+    device.playback.addListener(() => changes++);
+    final result = await restore(payload);
+    expect(result.payloadKind, ImportExportPayloadKind.playbackPreferencesFile);
+    expect(result.hasFailures, isFalse);
+    expect(result.didChangeContent, isTrue);
+    expect(result.summaryMessage, '播放设置：长按播放倍速 1.5 倍，双击快进时长 90 秒');
+    expect((await restore(payload)).didChangeContent, isFalse);
+    for (final (rate, seconds) in [(4, 30), (3, 17), (3, 45.5)]) {
+      final invalid = await restore(
+        _json({
+          'long_press_playback_rate': rate,
+          'double_tap_seek_seconds': seconds,
+        }),
+      );
+      expect(invalid.playbackPreferences.isFailure, isTrue);
+      expect(invalid.hasFailures, isTrue);
+      expect(invalid.didChangeContent, isFalse);
+    }
+    expect(changes, 1);
+    expect(device.playback.longPressPlaybackRate, LongPressPlaybackRate.x1_5);
+    expect(
+      device.playback.doubleTapSeekDuration,
+      DoubleTapSeekDuration.seconds90,
+    );
+  });
+
+  test(
+    'legacy and broken playback sections preserve both local options',
+    () async {
+      await device.playback.update(
+        longPressPlaybackRate: LongPressPlaybackRate.x3,
+        doubleTapSeekDuration: DoubleTapSeekDuration.seconds30,
+      );
+      const manifest = {
+        'format_version': 1,
+        'module_version': '1.0.0',
+        'exported_at': _date,
+        'sources': [],
+      };
+      final legacy = await restore(
+        _zip({'import-export.json': _json(manifest)}),
+      );
+      expect(legacy.hasFailures, isFalse);
+      expect(legacy.playbackPreferences.isPresent, isFalse);
+      expect(legacy.didChangeContent, isFalse);
+      expect(legacy.summaryMessage, '压缩包中没有可导入的内容');
+
+      for (final (index, data) in [
+        null,
+        _json({'long_press_playback_rate': 2}),
+        _json({'long_press_playback_rate': 2, 'double_tap_seek_seconds': '45'}),
+      ].indexed) {
+        final result = await restore(
+          _zip({
+            'import-export.json': _json({
+              ...manifest,
+              'favorites_file': 'favorites.json',
+              'playback_preferences_file': 'playback/preferences.json',
+            }),
+            'favorites.json': _json([_favorite(index + 1)]),
+            'playback/preferences.json': ?data,
+          }),
+        );
+        expect(result.favorites.summary?.inserted, 1);
+        expect(result.playbackPreferences.isFailure, isTrue);
+        expect(result.hasFailures, isTrue);
+        expect(result.summaryMessage, contains('播放设置导入失败'));
+      }
+      expect(device.playback.longPressPlaybackRate, LongPressPlaybackRate.x3);
+      expect(
+        device.playback.doubleTapSeekDuration,
+        DoubleTapSeekDuration.seconds30,
+      );
+    },
+  );
 
   test('invalid manifests do not import any section', () async {
     for (final changes in [
@@ -468,6 +591,7 @@ void main() {
         'sources': [{}],
       },
       {'exported_at': 'not a date'},
+      {'playback_preferences_file': 1},
     ]) {
       final result = await restore(
         _zip({

@@ -68,7 +68,10 @@ class ImportExportCoordinator {
 
     String? pickedPath;
     try {
-      pickedPath = await _filePickerChannel.invokeMethod<String>('pickZipFile');
+      pickedPath = await _filePickerChannel.invokeMethod<String>(
+        'pickZipFile',
+        {'allowJson': true},
+      );
     } on MissingPluginException {
       if (!context.mounted) return;
       await _presentAlert(

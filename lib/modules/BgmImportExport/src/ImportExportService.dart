@@ -11,6 +11,7 @@ import 'package:flutter/services.dart'
     show MissingPluginException, PlatformException;
 import 'package:path_provider/path_provider.dart';
 
+import '../../BgmCore/BgmCore.dart';
 import '../../BgmFavorite/BgmFavorite.dart';
 import '../../BgmSourceModule/BgmSourceModule.dart';
 import '../../BgmURLRewrite/BgmURLRewrite.dart';
@@ -19,11 +20,14 @@ import 'ImportExportError.dart';
 import 'ImportExportModels.dart';
 import 'ImportExportZip.dart';
 
+typedef _PlaybackPayload = ({num rate, num seconds});
+
 /// Serializes backup and restore operations on the supplied stores.
 class ImportExportService {
   final FavoriteStore _favorites;
   final SourceModuleStore _sources;
   final URLRewriteStore _rules;
+  final PlaybackPreferences _playback;
   final DateTime Function() _now;
   Future<void> _pending = Future.value();
 
@@ -31,10 +35,12 @@ class ImportExportService {
     FavoriteStore? favoriteStore,
     SourceModuleStore? sourceModuleStore,
     URLRewriteStore? urlRewriteStore,
+    PlaybackPreferences? playbackPreferences,
     DateTime Function()? now,
   }) : _favorites = favoriteStore ?? FavoriteStore(),
        _sources = sourceModuleStore ?? SourceModuleStore(),
        _rules = urlRewriteStore ?? URLRewriteStore.shared,
+       _playback = playbackPreferences ?? PlaybackPreferences.shared,
        _now = now ?? DateTime.now;
 
   Future<T> _enqueue<T>(Future<T> Function() action) {
@@ -57,6 +63,11 @@ class ImportExportService {
       final records = await _sources.listSources();
       await _rules.prepare();
       final rules = _rules.listRules();
+      await _playback.prepare();
+      final playback = (
+        rate: _playback.longPressPlaybackRate.rate,
+        seconds: _playback.doubleTapSeekDuration.seconds,
+      );
       final usedNames = <String>{};
       final manifest = ImportExportManifest(
         exportedAt: timestamp,
@@ -78,16 +89,19 @@ class ImportExportService {
         urlRewriteFile: rules.isEmpty
             ? null
             : ImportExportFormat.defaultURLRewritePath,
+        playbackPreferencesFile:
+            ImportExportFormat.defaultPlaybackPreferencesPath,
       );
 
       final file = await ImportExportZip.writeArchive(
         destination: destination,
         modificationDate: timestamp,
-        entries: _exportEntries(manifest, favorites, rules),
+        entries: _exportEntries(manifest, favorites, rules, playback),
       );
       BgmImportExport.logger.i(
         'Exported $fileName (favorites=${favorites.length}, '
-        'sources=${records.length}, rules=${rules.length})',
+        'sources=${records.length}, rules=${rules.length}, '
+        'playbackRate=${playback.rate}, doubleTapSeekSeconds=${playback.seconds})',
       );
       return file;
     } catch (error, stack) {
@@ -116,6 +130,7 @@ class ImportExportService {
     ImportExportManifest manifest,
     List<FavoriteEntry> favorites,
     List<URLRewriteRule> rules,
+    _PlaybackPayload playback,
   ) async* {
     yield (
       path: ImportExportFormat.manifestFileName,
@@ -134,6 +149,13 @@ class ImportExportService {
           rule.toJson()
             ..['created_at'] = ImportExportFormat.timestamp(rule.createdAt),
       ];
+      yield (path: path, data: utf8.encode(jsonEncode(payload)));
+    }
+    if (manifest.playbackPreferencesFile case final path?) {
+      final payload = {
+        'double_tap_seek_seconds': playback.seconds,
+        'long_press_playback_rate': playback.rate,
+      };
       yield (path: path, data: utf8.encode(jsonEncode(payload)));
     }
   }
@@ -191,6 +213,12 @@ class ImportExportService {
                 urlRewrite: await _merge(rules, _importRules),
               );
             }
+            if (_decodePlayback(json) case final playback?) {
+              return ImportExportResult(
+                payloadKind: ImportExportPayloadKind.playbackPreferencesFile,
+                playbackPreferences: await _importPlayback(playback),
+              );
+            }
             throw ImportExportError.unsupportedPayload(
               from.uri.pathSegments.last,
             );
@@ -214,8 +242,8 @@ class ImportExportService {
       archive,
       manifest.favoritesFile,
       '收藏',
-      _decodeFavorite,
-      _favorites.importFavorites,
+      (json) => _decodeList(json, _decodeFavorite),
+      (entries) => _merge(entries, _favorites.importFavorites),
     );
     final outcomes = <SourceImportOutcome>[];
     final imported = <String, ExportedSourceDescriptor>{};
@@ -245,14 +273,22 @@ class ImportExportService {
       archive,
       manifest.urlRewriteFile,
       'URL 重写',
-      _decodeRule,
-      _importRules,
+      (json) => _decodeList(json, _decodeRule),
+      (rules) => _merge(rules, _importRules),
+    );
+    final playback = await _importSection(
+      archive,
+      manifest.playbackPreferencesFile,
+      '播放设置',
+      _decodePlayback,
+      _importPlayback,
     );
     final result = ImportExportResult(
       payloadKind: ImportExportPayloadKind.fullArchive,
       favorites: favorites,
       sources: outcomes,
       urlRewrite: rules,
+      playbackPreferences: playback,
     );
     BgmImportExport.logger.i(
       'Imported archive (sources=${outcomes.length}, '
@@ -312,12 +348,53 @@ class ImportExportService {
     return _rules.importRules(rules);
   }
 
-  static Future<ImportSectionOutcome<S>> _importSection<T, S extends Object>(
+  static _PlaybackPayload? _decodePlayback(Object? json) {
+    if (json case {
+      'long_press_playback_rate': num rate,
+      'double_tap_seek_seconds': num seconds,
+    }) {
+      return (rate: rate, seconds: seconds);
+    }
+    return null;
+  }
+
+  Future<PlaybackPreferencesImportOutcome> _importPlayback(
+    _PlaybackPayload payload,
+  ) async {
+    final rate = LongPressPlaybackRate.fromValue(payload.rate);
+    final duration = DoubleTapSeekDuration.fromValue(payload.seconds);
+    if (rate == null || duration == null) {
+      return const PlaybackPreferencesImportOutcome.failed(
+        '播放设置包含不支持的选项值，已跳过。',
+      );
+    }
+    try {
+      final changed = await _playback.update(
+        longPressPlaybackRate: rate,
+        doubleTapSeekDuration: duration,
+      );
+      return PlaybackPreferencesImportOutcome.imported((
+        longPressPlaybackRate: rate,
+        doubleTapSeekDuration: duration,
+        didChange: changed,
+      ));
+    } catch (error, stack) {
+      BgmImportExport.logger.e(
+        'Failed to save playback preferences',
+        error: error,
+        stackTrace: stack,
+      );
+      return const PlaybackPreferencesImportOutcome.failed('无法保存播放设置，请稍后重试。');
+    }
+  }
+
+  static Future<ImportSectionOutcome<S>>
+  _importSection<T extends Object, S extends Object>(
     FullArchivePayload archive,
     String? path,
     String label,
-    T Function(Map<String, dynamic>) decode,
-    Future<S> Function(List<T>) merge,
+    T? Function(Object?) decode,
+    Future<ImportSectionOutcome<S>> Function(T) apply,
   ) async {
     if (path == null) return ImportSectionOutcome<S>.notPresent();
     final Uint8List? data;
@@ -329,11 +406,11 @@ class ImportExportService {
     if (data == null) {
       return ImportSectionOutcome<S>.failed('压缩包内缺少$label文件“$path”。');
     }
-    final items = _decodeList(_decodeJson(data), decode);
-    if (items == null) {
+    final payload = decode(_decodeJson(data));
+    if (payload == null) {
       return ImportSectionOutcome<S>.failed('$label文件内容无效，已跳过。');
     }
-    return _merge(items, merge);
+    return apply(payload);
   }
 
   static Future<ImportSectionOutcome<S>> _merge<T, S extends Object>(

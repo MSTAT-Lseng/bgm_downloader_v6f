@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 
+import '../../BgmCore/BgmCore.dart';
 import '../../BgmLogger/BgmLogger.dart';
 import 'AppUpdateAlert.dart';
 import 'AppUpdateClient.dart';
@@ -45,6 +46,9 @@ class SettingsPage extends StatefulWidget {
   final AppUpdatePreferences? _updatePreferences;
   AppUpdatePreferences get updatePreferences =>
       _updatePreferences ?? AppUpdatePreferences.shared;
+  final PlaybackPreferences? _playbackPreferences;
+  PlaybackPreferences get playbackPreferences =>
+      _playbackPreferences ?? PlaybackPreferences.shared;
   final Future<bool> Function(Uri)? onOpenExternalURL;
   final SettingsImportExportActions? importExportActions;
   final SettingsMiscActions? miscActions;
@@ -57,6 +61,7 @@ class SettingsPage extends StatefulWidget {
     this.logStore,
     this.updateClient,
     this._updatePreferences,
+    this._playbackPreferences,
     this.onOpenExternalURL,
     this.importExportActions,
     this.miscActions,
@@ -261,6 +266,88 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  Widget _playbackOption<T>({
+    required String title,
+    required TextStyle titleStyle,
+    required IconData icon,
+    required String hint,
+    required T selected,
+    required List<T> options,
+    required String Function(T) label,
+    required Future<bool> Function(T) save,
+  }) {
+    final preferences = widget.playbackPreferences;
+    final accent = CupertinoColors.systemBlue.resolveFrom(context);
+    final value = label(selected);
+    final largeText = MediaQuery.textScalerOf(context).scale(16) >= 22;
+    final valueLabel = Text(
+      value,
+      style: titleStyle.copyWith(
+        color: CupertinoColors.secondaryLabel.resolveFrom(context),
+      ),
+    );
+    return GlassMenu(
+      menuSemanticLabel: title,
+      useRootOverlay: true,
+      autoAdjustToScreen: true,
+      menuWidth: 180,
+      menuPadding: const EdgeInsets.all(12),
+      items: [
+        for (final option in options)
+          GlassMenuItem(
+            title: label(option),
+            semanticsSelected: option == selected,
+            trailing: option == selected
+                ? Icon(CupertinoIcons.checkmark, color: accent, size: 16)
+                : null,
+            onTap: () async {
+              try {
+                if (await save(option)) {
+                  _logger.i('Playback option set to $option from Settings');
+                }
+              } catch (error) {
+                _logger.w('Cannot save $option', error: error);
+                if (!mounted || preferences != widget.playbackPreferences) {
+                  return;
+                }
+                await AppUpdateAlert.simple(
+                  context,
+                  title: '操作失败',
+                  message: '无法保存$title，请稍后重试。',
+                );
+              }
+            },
+          ),
+      ],
+      triggerBuilder: (context, toggleMenu) => Semantics(
+        button: true,
+        label: title,
+        value: value,
+        hint: hint,
+        onTap: toggleMenu,
+        excludeSemantics: true,
+        child: GlassListTile(
+          leading: Icon(icon, color: accent),
+          title: Text(title),
+          titleStyle: titleStyle,
+          subtitle: largeText ? valueLabel : null,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!largeText) ...[valueLabel, const SizedBox(width: 6)],
+              Icon(
+                CupertinoIcons.chevron_up_chevron_down,
+                color: CupertinoColors.tertiaryLabel.resolveFrom(context),
+                size: 16,
+              ),
+            ],
+          ),
+          onTap: toggleMenu,
+        ),
+      ),
+    );
+  }
+
   Future<void> _openLink(Uri url, String failureTitle) async {
     _logger.i('Opening external link from Settings: $url');
     try {
@@ -460,6 +547,7 @@ class _SettingsPageState extends State<SettingsPage> {
         widget.importExportActions?.onExport != null &&
         widget.importExportActions?.onImport != null;
     final canCheck = _installedVersion != null && !_isCheckingUpdate;
+    final playback = widget.playbackPreferences;
     final rowTitle = TextStyle(
       fontSize: 16,
       fontWeight: FontWeight.w400,
@@ -533,7 +621,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                       title: const Text('导入数据'),
                       titleStyle: rowTitle,
-                      subtitle: Text('恢复导出的压缩包', style: rowDetail),
+                      subtitle: Text('恢复导出的压缩包或单独的文件', style: rowDetail),
                       onTap: _importData,
                     ),
                   ],
@@ -596,6 +684,40 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                   ),
                 ],
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 12)),
+            SliverToBoxAdapter(
+              child: ListenableBuilder(
+                listenable: playback,
+                builder: (context, _) => GlassGroupedSection(
+                  surfaceStyle: GlassSurfaceStyle.solid,
+                  header: const Text('播放'),
+                  children: [
+                    _playbackOption(
+                      title: '长按播放倍速',
+                      titleStyle: rowTitle,
+                      icon: CupertinoIcons.speedometer,
+                      hint: '选择长按视频时的临时播放倍速',
+                      selected: playback.longPressPlaybackRate,
+                      options: LongPressPlaybackRate.values,
+                      label: (rate) => rate.displayTitle,
+                      save: (rate) =>
+                          playback.update(longPressPlaybackRate: rate),
+                    ),
+                    _playbackOption(
+                      title: '双击快进时长',
+                      titleStyle: rowTitle,
+                      icon: CupertinoIcons.goforward,
+                      hint: '选择双击视频左右两侧时的快进或快退时长',
+                      selected: playback.doubleTapSeekDuration,
+                      options: DoubleTapSeekDuration.values,
+                      label: (duration) => duration.displayTitle,
+                      save: (duration) =>
+                          playback.update(doubleTapSeekDuration: duration),
+                    ),
+                  ],
+                ),
               ),
             ),
             if (showURLRewrite || showClearWebViewCache) ...<Widget>[

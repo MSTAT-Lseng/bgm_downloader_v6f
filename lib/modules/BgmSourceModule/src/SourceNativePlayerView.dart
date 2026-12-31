@@ -1,7 +1,7 @@
 // BgmSourceModule
 // Native video player surface built on `video_player` + `chewie`, with a
-// custom FSPlayer-inspired playback bar, title bar, fullscreen layout, fixed
-// 2x long-press speed-up, and fixed 10s double-tap seek.
+// custom FSPlayer-inspired playback bar, title bar, fullscreen layout,
+// configurable long-press speed and double-tap seek.
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -15,6 +15,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
 import 'package:material_ui/material_ui.dart' show Scaffold;
 import 'package:video_player/video_player.dart';
 
+import '../../BgmCore/BgmCore.dart';
 import '../../BgmSourceParser/BgmSourceParser.dart';
 import 'BgmSourceModule.dart';
 
@@ -47,8 +48,13 @@ class SourceNativePlayerController extends ChangeNotifier {
     1.5,
     2.0,
   ];
-  static const double longPressPlaybackRate = 2.0;
-  static const Duration doubleTapSeekInterval = Duration(seconds: 10);
+
+  final PlaybackPreferences _playbackPreferences;
+
+  SourceNativePlayerController({PlaybackPreferences? playbackPreferences})
+    : _playbackPreferences = playbackPreferences ?? PlaybackPreferences.shared {
+    _playbackPreferences.addListener(_onPlaybackPreferencesChanged);
+  }
 
   static final RegExp _httpTokenPattern = RegExp(
     r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$",
@@ -88,6 +94,10 @@ class SourceNativePlayerController extends ChangeNotifier {
   ChewieController? get chewieController => _chewieController;
   String get currentTitle => _currentTitle;
   double get selectedPlaybackRate => _selectedPlaybackRate;
+  double get longPressPlaybackRate =>
+      _playbackPreferences.longPressPlaybackRate.rate;
+  Duration get doubleTapSeekInterval =>
+      Duration(seconds: _playbackPreferences.doubleTapSeekDuration.seconds);
   bool get isTemporaryDoubleSpeed => _temporaryDoubleSpeed;
   double get effectivePlaybackRate =>
       _temporaryDoubleSpeed ? longPressPlaybackRate : _selectedPlaybackRate;
@@ -390,7 +400,12 @@ class SourceNativePlayerController extends ChangeNotifier {
     }
   }
 
-  /// Temporarily accelerates playback to [longPressPlaybackRate] (2x).
+  void _onPlaybackPreferencesChanged() {
+    if (_temporaryDoubleSpeed) _applyPlaybackRate();
+    notifyListeners();
+  }
+
+  /// Temporarily overrides the normal playback speed with [longPressPlaybackRate].
   bool beginTemporaryDoubleSpeed() {
     final controller = _videoController;
     if (controller == null ||
@@ -579,6 +594,7 @@ class SourceNativePlayerController extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
+    _playbackPreferences.removeListener(_onPlaybackPreferencesChanged);
     _wantsPlayback = false;
     _isInitializing = false;
     _playbackGeneration += 1;
@@ -997,10 +1013,8 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
     }
     final tapX = _lastDoubleTapDownPosition?.dx ?? width;
     final forward = tapX >= width / 2;
-    final delta = forward
-        ? SourceNativePlayerController.doubleTapSeekInterval
-        : -SourceNativePlayerController.doubleTapSeekInterval;
-    unawaited(widget.controller.seekBy(delta));
+    final interval = widget.controller.doubleTapSeekInterval;
+    unawaited(widget.controller.seekBy(forward ? interval : -interval));
     _doubleTapFeedbackTimer?.cancel();
     setState(() {
       _doubleTapFeedback = forward
@@ -1195,7 +1209,7 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
                 ),
               ),
 
-              // 2. Video surface gestures (single tap, 10s double-tap, 2x hold).
+              // 2. Video surface gestures (single tap, double-tap and hold).
               Positioned.fill(
                 child: Listener(
                   behavior: HitTestBehavior.translucent,
@@ -1308,7 +1322,7 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
                 ),
               ),
 
-              // 6. Long-press 2x speed top badge.
+              // 6. Long-press speed badge.
               if (controller.isTemporaryDoubleSpeed &&
                   !controller.hasStatusOverlay)
                 Positioned(
@@ -1322,15 +1336,15 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
                           color: const Color.fromRGBO(0, 0, 0, 0.7),
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 6,
                           ),
                           child: Text(
-                            '正在 2 倍速快进',
+                            '正在 ${_formatPlaybackRate(controller.effectivePlaybackRate)} 倍速快进',
                             textAlign: TextAlign.center,
-                            style: TextStyle(
+                            style: const TextStyle(
                               color: CupertinoColors.white,
                               fontSize: 13,
                             ),
@@ -1341,7 +1355,7 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
                   ),
                 ),
 
-              // 7. Double-tap 10s seek side feedback.
+              // 7. Double-tap seek feedback.
               if (_doubleTapFeedback != null && !controller.hasStatusOverlay)
                 Positioned.fill(
                   child: IgnorePointer(
@@ -1349,24 +1363,20 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
                       textDirection: TextDirection.ltr,
                       child: Row(
                         children: <Widget>[
-                          Expanded(
-                            child: Center(
-                              child:
-                                  _doubleTapFeedback ==
-                                      _DoubleTapFeedbackSide.backward
-                                  ? const _DoubleTapFeedbackBox(forward: false)
-                                  : const SizedBox.shrink(),
+                          for (final side in _DoubleTapFeedbackSide.values)
+                            Expanded(
+                              child: Center(
+                                child: _doubleTapFeedback == side
+                                    ? _DoubleTapFeedbackBox(
+                                        forward:
+                                            side ==
+                                            _DoubleTapFeedbackSide.forward,
+                                        interval:
+                                            controller.doubleTapSeekInterval,
+                                      )
+                                    : null,
+                              ),
                             ),
-                          ),
-                          Expanded(
-                            child: Center(
-                              child:
-                                  _doubleTapFeedback ==
-                                      _DoubleTapFeedbackSide.forward
-                                  ? const _DoubleTapFeedbackBox(forward: true)
-                                  : const SizedBox.shrink(),
-                            ),
-                          ),
                         ],
                       ),
                     ),
@@ -1840,8 +1850,9 @@ class _SourceSeekBarPainter extends CustomPainter {
 
 class _DoubleTapFeedbackBox extends StatelessWidget {
   final bool forward;
+  final Duration interval;
 
-  const _DoubleTapFeedbackBox({required this.forward});
+  const _DoubleTapFeedbackBox({required this.forward, required this.interval});
 
   @override
   Widget build(BuildContext context) {
@@ -1864,7 +1875,7 @@ class _DoubleTapFeedbackBox extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              '${SourceNativePlayerController.doubleTapSeekInterval.inSeconds}s',
+              '${interval.inSeconds}s',
               style: const TextStyle(
                 color: CupertinoColors.white,
                 fontSize: 17,

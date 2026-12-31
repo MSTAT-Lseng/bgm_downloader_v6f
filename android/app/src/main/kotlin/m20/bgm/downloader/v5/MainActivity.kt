@@ -93,7 +93,7 @@ class MainActivity : FlutterActivity() {
         filePickerChannel = pickerChannel
         pickerChannel.setMethodCallHandler { call, result ->
             when (call.method) {
-                "pickZipFile" -> launchZipPicker(result)
+                "pickZipFile" -> launchZipPicker(result, call.argument<Boolean>("allowJson") == true)
                 else -> result.notImplemented()
             }
         }
@@ -116,7 +116,7 @@ class MainActivity : FlutterActivity() {
         return mapOf("versionName" to info.versionName, "versionCode" to code)
     }
 
-    private fun launchZipPicker(result: MethodChannel.Result) {
+    private fun launchZipPicker(result: MethodChannel.Result, allowJson: Boolean) {
         if (pendingZipPickerResult != null) {
             result.error("ALREADY_ACTIVE", "File picker is already active", null)
             return
@@ -126,14 +126,16 @@ class MainActivity : FlutterActivity() {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "*/*"
-                putExtra(
-                    Intent.EXTRA_MIME_TYPES,
-                    arrayOf(
-                        "application/zip",
-                        "application/x-zip-compressed",
-                        "application/octet-stream",
-                    ),
+                val types = mutableListOf(
+                    "application/zip",
+                    "application/x-zip-compressed",
+                    "application/octet-stream",
                 )
+                if (allowJson) {
+                    types.add("application/json")
+                    types.add("text/json")
+                }
+                putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
             }
             @Suppress("DEPRECATION")
             startActivityForResult(intent, REQUEST_CODE_PICK_ZIP)
@@ -171,7 +173,7 @@ class MainActivity : FlutterActivity() {
                             if (read <= 0) break
                             totalBytes += read
                             if (totalBytes > MAX_PICKED_ZIP_BYTES) {
-                                throw IllegalStateException("Selected ZIP exceeds 64 MB limit")
+                                throw IllegalStateException("所选文件大小超过 64 MiB 上限。")
                             }
                             output.write(buffer, 0, read)
                         }

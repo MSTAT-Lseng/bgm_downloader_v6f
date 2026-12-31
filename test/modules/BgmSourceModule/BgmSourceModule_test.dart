@@ -6,6 +6,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:bgm_downloader/modules/BgmCore/BgmCore.dart';
 import 'package:bgm_downloader/modules/BgmSourceModule/BgmSourceModule.dart';
 import 'package:bgm_downloader/modules/BgmSourceParser/BgmSourceParser.dart';
 import 'package:crypto/crypto.dart' as crypto;
@@ -13,6 +14,7 @@ import 'package:flutter/widgets.dart' show Widget;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart' show MaterialApp;
+import 'package:shared_preferences/shared_preferences.dart';
 
 Uint8List _buildSourceZip({
   required String packageName,
@@ -373,6 +375,32 @@ downloadUrl: "https://example.com/$pkg/v2.zip"
       expect(controller.isVisible, isFalse);
     });
   });
+
+  test(
+    'gesture preferences update a live player without changing its normal rate',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final preferences = PlaybackPreferences();
+      addTearDown(preferences.dispose);
+      final player = SourceNativePlayerController(
+        playbackPreferences: preferences,
+      );
+      addTearDown(player.dispose);
+      player.setSelectedPlaybackRate(1.25);
+      expect(player.longPressPlaybackRate, 2);
+      expect(player.doubleTapSeekInterval, const Duration(seconds: 10));
+      var updates = 0;
+      player.addListener(() => updates++);
+      await preferences.update(
+        longPressPlaybackRate: LongPressPlaybackRate.x3,
+        doubleTapSeekDuration: DoubleTapSeekDuration.seconds45,
+      );
+      expect(updates, 1);
+      expect(player.longPressPlaybackRate, 3);
+      expect(player.doubleTapSeekInterval, const Duration(seconds: 45));
+      expect(player.effectivePlaybackRate, 1.25);
+    },
+  );
 
   group('SourceNativePlayerController.sanitizeHeaders', () {
     test('rejects invalid tokens, control chars, and duplicates; builds Cookie header', () {
