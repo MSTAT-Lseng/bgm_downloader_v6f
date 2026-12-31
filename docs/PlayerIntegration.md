@@ -7,14 +7,41 @@ as the control layer. This replaces the iOS project's FSPlayer (FFmpeg) kernel.
 
 Implemented in `lib/modules/BgmSourceModule/src/SourceNativePlayerView.dart` and
 `lib/modules/BgmSourceModule/src/SourcePlaybackPage.dart` using `video_player`
-with `chewie` controls.
+with `chewie` (`showControls: false`) and a custom FSPlayer-inspired control
+panel matching `bgm_downloader_v6i`'s `BGMSourcePlayerHost`.
+
+## Custom Player Panel
+
+- **Title bar**: edge-to-edge translucent bar (`rgba(0,0,0,0.65)`) with
+  safe-area padded text, orientation-adapted font size (`13px` portrait /
+  `15px` landscape), and a 44×44 back button in fullscreen.
+- **Playback control bar**: edge-to-edge translucent single-row bar
+  (`rgba(0,0,0,0.7)`) with play/pause (44×44), flexible custom slim scrubber
+  (44px touch height, drag/tap/semantics support, RTL-aware, pending-seek guard),
+  tabular timestamps (`mm:ss` / `h:mm:ss`), fullscreen-only / tablet-landscape
+  speed menu (`0.5×`–`2×` via `GlassMenu`, persisted across episodes and
+  fullscreen transitions), and fullscreen toggle (44×44). Controls auto-hide
+  after 4 seconds while playing and stay visible while paused, scrubbing,
+  browsing the speed menu, or using accessible navigation.
+- **Fullscreen layout**: landscape presentation using Chewie's
+  `routePageBuilder` with `SystemUiMode.immersiveSticky`, safe-area inset bar
+  content, screen wake lock (`allowedScreenSleep: false`), responsive status
+  overlay (`124px` portrait / `172px` landscape), and deferred controller
+  disposal when stopping from fullscreen.
+- **Gestures**: single-tap toggles the bars (waiting for double-tap); holding
+  the video surface for 0.5 seconds temporarily plays at fixed `2×` speed with a
+  top badge (`正在 2 倍速快进`) and restores the selected rate on release,
+  cancellation, pause, completion, backgrounding, or fullscreen transitions;
+  double-tapping the left/right half seeks backward/forward by fixed `10s` with
+  side feedback badges (`10s`). Brightness, volume, and horizontal-pan seek
+  gestures are not implemented.
 
 ## Approved libraries
 
 - `video_player` — platform playback surface (Android: ExoPlayer / Media3 via
   `video_player_android`).
-- `chewie` — player controls, fullscreen handling, playback speed, and theming
-  on top of `video_player`.
+- `chewie` — playback surface hosting, fullscreen route/orientation handling,
+  and wake lock underneath the custom control panel.
 
 No other playback dependency is approved.
 
@@ -27,8 +54,9 @@ No other playback dependency is approved.
 | Custom HTTP headers | Full control per request | Supported through the `httpHeaders` option of the controller's data source |
 | Cookies | Filtered per source and passed as a `Cookie` header | Must be assembled into the `Cookie` request header for the resolved stream |
 | Picture in Picture | Built into the bridge | Not provided by `chewie`; needs a separate approved plugin |
-| Speed menu | Custom menu in the bridge | `chewie` playback speed control |
-| Gestures (brightness / volume / seek) | Implemented in the bridge | Not provided; would need custom gesture handling on top of `chewie` |
+| Speed menu | Custom menu in the bridge | Custom `GlassMenu` speed button shown in landscape/fullscreen |
+| Long-press / double-tap | Configurable via Settings | Fixed `2×` long-press and fixed `10s` double-tap seek |
+| Pan gestures (brightness / volume / seek) | Implemented in the bridge | Not implemented |
 | Licensing | LGPL-2.1-or-later (FFmpeg) | Permissive (BSD/MIT); no relinking obligation from the player itself |
 
 Because the playback kernel changes, stream URLs that FSPlayer could play may
