@@ -501,14 +501,14 @@ class SourceNativePlayerController extends ChangeNotifier {
   void _setFullScreenRouteActive(bool active) {
     if (_isFullScreenRouteActive == active) return;
     _isFullScreenRouteActive = active;
-    if (!active) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!active) {
         _flushRetiredControllers();
-      });
-    }
-    if (!_isDisposed) {
-      notifyListeners();
-    }
+      }
+      if (!_isDisposed) {
+        notifyListeners();
+      }
+    });
   }
 
   Widget _buildFullScreenRoutePage(
@@ -734,6 +734,7 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
   Timer? _doubleTapFeedbackTimer;
   Offset? _lastDoubleTapDownPosition;
   bool _wasFullScreenRouteActive = false;
+  bool _accessibleNavigation = false;
   VideoPlayerController? _observedVideoController;
 
   @override
@@ -743,7 +744,17 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
     _wasFullScreenRouteActive = widget.controller.isFullScreenRouteActive;
     widget.controller.addListener(_onPlayerControllerChanged);
     _syncVideoControllerListener();
-    _scheduleControlsHide();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = MediaQuery.accessibleNavigationOf(context);
+    final changed = next != _accessibleNavigation;
+    _accessibleNavigation = next;
+    if (changed || _controlsHideTimer == null) {
+      _syncControlsTimerWithPlaybackState();
+    }
   }
 
   @override
@@ -862,26 +873,20 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
     _syncControlsTimerWithPlaybackState();
   }
 
-  bool _shouldForceShowBars(
-    BuildContext? context,
-    VideoPlayerValue? videoValue,
-  ) {
-    final accessible = context != null
-        ? MediaQuery.accessibleNavigationOf(context)
-        : false;
+  bool _shouldForceShowBars(VideoPlayerValue? videoValue) {
     return !widget.controller.wantsPlayback ||
         widget.controller.isInitializing ||
         !(videoValue?.isPlaying ?? false) ||
         (videoValue?.isCompleted ?? false) ||
         _isScrubbing ||
         _speedMenuVisible ||
-        accessible;
+        _accessibleNavigation;
   }
 
   void _syncControlsTimerWithPlaybackState() {
     if (!mounted) return;
     final videoValue = widget.controller.videoController?.value;
-    if (_shouldForceShowBars(context, videoValue)) {
+    if (_shouldForceShowBars(videoValue)) {
       _controlsHideTimer?.cancel();
       _controlsHideTimer = null;
       _controlsVisible = true;
@@ -914,7 +919,7 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
       return;
     }
     final videoValue = widget.controller.videoController?.value;
-    if (!_controlsVisible || _shouldForceShowBars(context, videoValue)) {
+    if (!_controlsVisible || _shouldForceShowBars(videoValue)) {
       _showControls();
     } else {
       _hideControls();
@@ -932,7 +937,7 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
         (!widget.isFullScreen && widget.controller.isFullScreenRouteActive);
     if (suppressBars ||
         !_controlsVisible ||
-        _shouldForceShowBars(context, videoValue) ||
+        _shouldForceShowBars(videoValue) ||
         !(videoValue?.isPlaying ?? false) ||
         !widget.controller.wantsPlayback) {
       return;
@@ -947,7 +952,7 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
           (!widget.isFullScreen && widget.controller.isFullScreenRouteActive);
       if (shouldSuppress ||
           !_controlsVisible ||
-          _shouldForceShowBars(context, latestValue) ||
+          _shouldForceShowBars(latestValue) ||
           !(latestValue?.isPlaying ?? false) ||
           !widget.controller.wantsPlayback) {
         return;
@@ -966,7 +971,7 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
   void _endLongPressSpeed() {
     if (!widget.controller.isTemporaryDoubleSpeed) return;
     widget.controller.endTemporaryDoubleSpeed();
-    if (mounted && MediaQuery.accessibleNavigationOf(context)) {
+    if (mounted && _accessibleNavigation) {
       _showControls();
     }
   }
@@ -1130,7 +1135,7 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
         controller.hasStatusOverlay ||
         controller.isTemporaryDoubleSpeed ||
         (!widget.isFullScreen && controller.isFullScreenRouteActive);
-    final forceShowBars = _shouldForceShowBars(context, videoValue);
+    final forceShowBars = _shouldForceShowBars(videoValue);
     final showBars = !suppressBars && (_controlsVisible || forceShowBars);
 
     final isSeekable = controller.isSeekable;
