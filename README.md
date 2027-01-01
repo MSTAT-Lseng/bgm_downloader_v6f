@@ -95,7 +95,7 @@ flutter build apk --release
 
 1. **平台与依赖**
    - 当前工程仅维护 **Android** 平台（`android/`），desktop 与 iOS 均不在支持范围内（iOS 已有原生工程 `bgm_downloader_v6i`）。
-   - 版本号与版本代码只在 `pubspec.yaml` 中声明一次（当前为 `6.0.2+6020`），Android Gradle 会直接从这里读取。
+   - 版本号与版本代码只在 `pubspec.yaml` 中声明一次（当前为 `6.0.3+6030`），Android Gradle 会直接从这里读取。
    - 核心第三方依赖包括：`video_player` + `chewie`（播放器）、`dio` + `html` + `charset`（HTTP、HTML DOM 与字符集解码）、`flutter_js` + `native_synchronization`（QuickJS 脚本沙箱与跨 Isolate 同步桥接）、`flutter_inappwebview`（内置 WebView 与 Cookie 验证）、`crypto` + `cryptography`（哈希与 Ed25519 签名校验）、`archive`（ZIP）、`yaml`（YAML）、`dart:convert`（JSON）、`path_provider` + `shared_preferences`（本地存储与偏好）、`liquid_glass_widgets`（UI 组件）。新增依赖前建议先确认依赖边界。
 
 2. **项目结构与模块边界**

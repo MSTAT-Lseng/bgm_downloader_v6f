@@ -18,7 +18,7 @@ class SourceIconLoader {
 
   static const int maxCachedEntries = 128;
   static const String userAgent =
-      'BgmDownloader/6.0.2 (m20.bgm.downloader.v5; Android)';
+      'BgmDownloader/6.0.3 (m20.bgm.downloader.v5; Android)';
 
   final Dio _dio;
   final LinkedHashMap<String, Uint8List> _cache =

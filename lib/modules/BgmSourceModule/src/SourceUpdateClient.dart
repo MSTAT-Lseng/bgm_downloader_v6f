@@ -44,7 +44,7 @@ class SourceUpdateClient {
   SourceUpdateClient({
     Dio? dio,
     this.maxZipBytes = 64 * 1024 * 1024,
-    this.userAgent = 'BgmDownloader/6.0.2 (m20.bgm.downloader.v5; Android)',
+    this.userAgent = 'BgmDownloader/6.0.3 (m20.bgm.downloader.v5; Android)',
     SourceUpdateDataFetcher? fetcher,
   }) : _fetcher = fetcher ?? _createDioFetcher(dio ?? Dio());
 

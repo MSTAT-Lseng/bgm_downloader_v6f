@@ -8,7 +8,7 @@ This file is the short, entry-level guide for AI agents. Keep it under 200 lines
   target is supported; desktop and iOS are out of scope (iOS already exists as the
   native project `bgm_downloader_v6i`).
 - Package name / application ID: `m20.bgm.downloader.v5`; display name: 番剧下载.
-- Version: `6.0.2`, version code: `6020` (declared once in `pubspec.yaml`).
+- Version: `6.0.3`, version code: `6030` (declared once in `pubspec.yaml`).
 - Modules are Dart packages-by-convention under `lib/modules/`, each with its own
   `src/` and `test/` directory.
 - App entry: `lib/main.dart`; app shell: `lib/app/`.
