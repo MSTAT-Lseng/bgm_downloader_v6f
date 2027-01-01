@@ -44,6 +44,7 @@ class _DownloadListPageState extends State<DownloadListPage> {
   int _totalTaskCount = 0;
   bool _isSavingToPhotos = false;
   bool _isConfirmingDelete = false;
+  final Set<String> _removingTaskIds = <String>{};
 
   @override
   void initState() {
@@ -65,11 +66,20 @@ class _DownloadListPageState extends State<DownloadListPage> {
   @override
   void dispose() {
     widget.manager.removeListener(_rebuildSections);
+    if (_removingTaskIds.isNotEmpty) {
+      final pendingIds = List<String>.of(_removingTaskIds);
+      _removingTaskIds.clear();
+      for (final id in pendingIds) {
+        widget.manager.removeTask(id);
+      }
+    }
     super.dispose();
   }
 
   void _rebuildSections() {
     final allTasks = widget.manager.tasks;
+    final liveIds = <String>{for (final task in allTasks) task.id};
+    _removingTaskIds.retainAll(liveIds);
     final counts = <DownloadFilter, int>{
       const DownloadFilterAll(): allTasks.length,
     };
@@ -113,6 +123,20 @@ class _DownloadListPageState extends State<DownloadListPage> {
     };
   }
 
+  void _beginAnimatedRemoval(String taskId) {
+    if (_removingTaskIds.contains(taskId)) return;
+    if (!mounted || (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+      widget.manager.removeTask(taskId);
+      return;
+    }
+    setState(() => _removingTaskIds.add(taskId));
+  }
+
+  void _completeAnimatedRemoval(String taskId) {
+    _removingTaskIds.remove(taskId);
+    widget.manager.removeTask(taskId);
+  }
+
   void _handleTaskTapped(DownloadTaskRecord task) {
     switch (task.state) {
       case DownloadTaskCompleted():
@@ -138,7 +162,7 @@ class _DownloadListPageState extends State<DownloadListPage> {
               GlassConfirmationDialogAction(
                 label: '删除',
                 isDestructive: true,
-                onPressed: () => widget.manager.removeTask(task.id),
+                onPressed: () => _beginAnimatedRemoval(task.id),
               ),
             ],
           ),
@@ -169,7 +193,7 @@ class _DownloadListPageState extends State<DownloadListPage> {
           GlassConfirmationDialogAction(
             label: title,
             isDestructive: true,
-            onPressed: () => widget.manager.removeTask(task.id),
+            onPressed: () => _beginAnimatedRemoval(task.id),
           ),
         ],
       ).whenComplete(() {
@@ -455,9 +479,14 @@ class _DownloadListPageState extends State<DownloadListPage> {
                                         key: ValueKey<String>(record.id),
                                         task: record,
                                         manager: widget.manager,
+                                        isRemoving: _removingTaskIds.contains(
+                                          record.id,
+                                        ),
+                                        onRemoveAnimationCompleted: () =>
+                                            _completeAnimatedRemoval(record.id),
                                         onTap: () => _handleTaskTapped(record),
-                                        onCancel: () => widget.manager
-                                            .cancelTask(record.id),
+                                        onCancel: () =>
+                                            _beginAnimatedRemoval(record.id),
                                         onRetry: () =>
                                             widget.manager.retryTask(record.id),
                                         onDelete: () => _confirmDelete(record),

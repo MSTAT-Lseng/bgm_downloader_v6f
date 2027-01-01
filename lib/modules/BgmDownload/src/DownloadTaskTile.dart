@@ -21,6 +21,8 @@ class DownloadTaskTile extends StatefulWidget {
   final VoidCallback onSaveToFiles;
   final VoidCallback onShare;
   final VoidCallback? onTap;
+  final bool isRemoving;
+  final VoidCallback? onRemoveAnimationCompleted;
 
   const DownloadTaskTile({
     super.key,
@@ -33,21 +35,34 @@ class DownloadTaskTile extends StatefulWidget {
     required this.onSaveToFiles,
     required this.onShare,
     this.onTap,
+    this.isRemoving = false,
+    this.onRemoveAnimationCompleted,
   });
 
   @override
   State<DownloadTaskTile> createState() => _DownloadTaskTileState();
 }
 
-class _DownloadTaskTileState extends State<DownloadTaskTile> {
+class _DownloadTaskTileState extends State<DownloadTaskTile>
+    with SingleTickerProviderStateMixin {
+  static const Duration _removeAnimationDuration = Duration(milliseconds: 260);
+
   late DownloadTaskState _state;
   StreamSubscription<DownloadTaskProgressEvent>? _progressSub;
+  AnimationController? _removeController;
+  CurvedAnimation? _removeCurve;
+  bool _hasStartedRemove = false;
 
   @override
   void initState() {
     super.initState();
     _state = widget.task.state;
     _subscribeIfActive();
+    if (widget.isRemoving) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _startRemoveAnimation();
+      });
+    }
   }
 
   @override
@@ -64,12 +79,45 @@ class _DownloadTaskTileState extends State<DownloadTaskTile> {
       _unsubscribe();
       _subscribeIfActive();
     }
+    if (widget.isRemoving && !oldWidget.isRemoving) {
+      _startRemoveAnimation();
+    }
   }
 
   @override
   void dispose() {
     _unsubscribe();
+    _removeCurve?.dispose();
+    _removeController?.dispose();
     super.dispose();
+  }
+
+  void _startRemoveAnimation() {
+    if (_hasStartedRemove || !mounted) return;
+    _hasStartedRemove = true;
+    _unsubscribe();
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onRemoveAnimationCompleted?.call();
+      });
+      return;
+    }
+    final controller = _removeController ??= AnimationController(
+      vsync: this,
+      duration: _removeAnimationDuration,
+    );
+    _removeCurve ??= CurvedAnimation(
+      parent: controller,
+      curve: Curves.easeInOutCubic,
+    );
+    setState(() {});
+    unawaited(
+      controller.forward().then((_) {
+        if (mounted) {
+          widget.onRemoveAnimationCompleted?.call();
+        }
+      }),
+    );
   }
 
   void _subscribeIfActive() {
@@ -116,8 +164,10 @@ class _DownloadTaskTileState extends State<DownloadTaskTile> {
     }
 
     final deleteLabel = state.isCompleted || state.isFailed ? '删除' : '取消';
+    final groupedBackground = CupertinoColors.systemGroupedBackground
+        .resolveFrom(context);
 
-    return GlassListTile(
+    Widget tile = GlassListTile(
       contentPadding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
       leading: SizedBox(
         width: 28,
@@ -160,6 +210,7 @@ class _DownloadTaskTileState extends State<DownloadTaskTile> {
         tertiaryLabel: tertiaryLabel,
       ),
       onTap: state.isCompleted || state.isFailed ? widget.onTap : null,
+      swipeSlotBackgroundColor: groupedBackground,
       trailingSwipeActions: <GlassSwipeAction>[
         GlassSwipeAction(
           icon: const Icon(CupertinoIcons.trash),
@@ -170,6 +221,31 @@ class _DownloadTaskTileState extends State<DownloadTaskTile> {
       ],
       contextMenuActions: _buildContextMenuActions(state),
     );
+
+    final removeCurve = _removeCurve;
+    if (removeCurve != null) {
+      tile = IgnorePointer(
+        child: AnimatedBuilder(
+          animation: removeCurve,
+          builder: (context, child) {
+            final t = removeCurve.value.clamp(0.0, 1.0);
+            return ClipRect(
+              child: Align(
+                alignment: Alignment.topCenter,
+                heightFactor: 1.0 - t,
+                child: FractionalTranslation(
+                  translation: Offset(-0.18 * t, 0.0),
+                  child: Opacity(opacity: 1.0 - t, child: child),
+                ),
+              ),
+            );
+          },
+          child: tile,
+        ),
+      );
+    }
+
+    return tile;
   }
 
   Widget _buildStateDetail(
