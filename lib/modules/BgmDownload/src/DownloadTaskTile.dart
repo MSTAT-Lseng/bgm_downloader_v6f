@@ -168,7 +168,6 @@ class _DownloadTaskTileState extends State<DownloadTaskTile> {
           onTap: widget.onDelete,
         ),
       ],
-      onDismissed: widget.onDelete,
       contextMenuActions: _buildContextMenuActions(state),
     );
   }
@@ -279,6 +278,26 @@ class _DownloadTaskTileState extends State<DownloadTaskTile> {
     }
   }
 
+  Widget _buildPlainIconButton({
+    required IconData icon,
+    required double iconSize,
+    required Color color,
+    required String semanticLabel,
+    required VoidCallback onPressed,
+  }) {
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: CupertinoButton(
+        padding: EdgeInsets.zero,
+        minimumSize: const Size(44, 44),
+        onPressed: onPressed,
+        child: Icon(icon, size: iconSize, color: color),
+      ),
+    );
+  }
+
   Widget _buildTrailingActions(
     BuildContext context,
     DownloadTaskState state, {
@@ -290,13 +309,10 @@ class _DownloadTaskTileState extends State<DownloadTaskTile> {
     switch (state) {
       case DownloadTaskDownloading():
       case DownloadTaskQueued():
-        return GlassIconButton(
-          size: 40,
-          icon: Icon(
-            CupertinoIcons.xmark_circle_fill,
-            size: 20,
-            color: tertiaryLabel,
-          ),
+        return _buildPlainIconButton(
+          icon: CupertinoIcons.xmark_circle_fill,
+          iconSize: 24,
+          color: tertiaryLabel,
           semanticLabel: '取消下载',
           onPressed: widget.onCancel,
         );
@@ -332,13 +348,10 @@ class _DownloadTaskTileState extends State<DownloadTaskTile> {
               onTap: widget.onDelete,
             ),
           ],
-          triggerBuilder: (context, toggleMenu) => GlassIconButton(
-            size: 40,
-            icon: Icon(
-              CupertinoIcons.ellipsis_circle,
-              size: 20,
-              color: secondaryLabel,
-            ),
+          triggerBuilder: (context, toggleMenu) => _buildPlainIconButton(
+            icon: CupertinoIcons.ellipsis_circle,
+            iconSize: 26,
+            color: secondaryLabel,
             semanticLabel: '更多操作',
             onPressed: toggleMenu,
           ),
@@ -348,19 +361,17 @@ class _DownloadTaskTileState extends State<DownloadTaskTile> {
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            GlassIconButton(
-              size: 40,
-              icon: Icon(
-                CupertinoIcons.arrow_clockwise_circle,
-                size: 20,
-                color: blue,
-              ),
+            _buildPlainIconButton(
+              icon: CupertinoIcons.arrow_clockwise_circle,
+              iconSize: 24,
+              color: blue,
               semanticLabel: '重试下载',
               onPressed: widget.onRetry,
             ),
-            GlassIconButton(
-              size: 40,
-              icon: Icon(CupertinoIcons.trash_circle, size: 20, color: red),
+            _buildPlainIconButton(
+              icon: CupertinoIcons.trash_circle,
+              iconSize: 24,
+              color: red,
               semanticLabel: '删除任务',
               onPressed: widget.onDelete,
             ),

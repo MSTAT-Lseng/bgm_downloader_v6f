@@ -43,6 +43,7 @@ class _DownloadListPageState extends State<DownloadListPage> {
   List<_DownloadSection> _sections = const <_DownloadSection>[];
   int _totalTaskCount = 0;
   bool _isSavingToPhotos = false;
+  bool _isConfirmingDelete = false;
 
   @override
   void initState() {
@@ -150,6 +151,8 @@ class _DownloadListPageState extends State<DownloadListPage> {
   }
 
   void _confirmDelete(DownloadTaskRecord task) {
+    if (_isConfirmingDelete || !mounted) return;
+    _isConfirmingDelete = true;
     final title = task.state.isCompleted || task.state.isFailed
         ? '删除视频'
         : '取消下载';
@@ -169,7 +172,9 @@ class _DownloadListPageState extends State<DownloadListPage> {
             onPressed: () => widget.manager.removeTask(task.id),
           ),
         ],
-      ),
+      ).whenComplete(() {
+        _isConfirmingDelete = false;
+      }),
     );
   }
 
