@@ -10,9 +10,11 @@ playback preferences, miscellaneous tools, logging controls and open-source noti
 The `关于应用` group shows the installed version, build number, and official website link.
 The `更新` group follows `导入导出` when available, or `关于应用` otherwise.
 It lists "检查更新", "自动检查更新", and "检查模块更新" in that order.
-The next group, `播放`, shows "长按播放倍速" and "双击快进时长". Each row opens
-a menu with the current option checked. Settings and the native player observe
-the same [playback preferences](BgmCore.md), including changes from imports.
+The next group, `播放与下载`, shows "长按播放倍速" (1.5 / 2 / 3 倍),
+"双击快进时长" (10 / 20 / 30 / 45 / 90 秒), and "同时下载视频数" (1 / 3 / 5 个).
+Each row opens a menu with the current option checked. Settings, the native
+player, and the download queue observe the same
+[playback preferences](BgmCore.md), including changes from imports.
 The optional `杂项` group contains "URL 重写" and "清理 WebView 缓存".
 The Logs group controls logging, the log viewer, export, and retention in hours.
 

@@ -45,6 +45,7 @@ lib/modules/BgmSettings/         设置功能
 lib/modules/BgmImportExport/     收藏与搜索源导入导出
 lib/modules/BgmURLRewrite/       URL 重写
 lib/modules/BgmOnboarding/       首次启动引导
+lib/modules/BgmDownload/         缓存下载
 docs/                            English module/architecture docs
 ServerConfig/                    Remote app-update manifest example
 ```

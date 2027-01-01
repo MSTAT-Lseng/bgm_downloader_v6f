@@ -177,6 +177,7 @@ enum ImportExportPayloadKind {
 typedef PlaybackPreferencesImportSummary = ({
   LongPressPlaybackRate longPressPlaybackRate,
   DoubleTapSeekDuration doubleTapSeekDuration,
+  ConcurrentDownloadLimit? maxConcurrentDownloads,
   bool didChange,
 });
 
@@ -332,14 +333,20 @@ final class ImportExportResult {
     }
 
     if (playbackPreferences.summary case final summary?) {
-      lines.add(
-        summary.didChange
-            ? '播放设置：长按播放倍速 ${summary.longPressPlaybackRate.displayTitle}，'
-                  '双击快进时长 ${summary.doubleTapSeekDuration.displayTitle}'
-            : '播放设置：与本地一致，无需更新',
-      );
+      if (summary.didChange) {
+        var detail =
+            '播放与下载设置：长按播放倍速 ${summary.longPressPlaybackRate.displayTitle}，'
+            '双击快进时长 ${summary.doubleTapSeekDuration.displayTitle}';
+        final limit = summary.maxConcurrentDownloads;
+        if (limit != null) {
+          detail += '，同时下载视频数 ${limit.displayTitle}';
+        }
+        lines.add(detail);
+      } else {
+        lines.add('播放与下载设置：与本地一致，无需更新');
+      }
     } else if (playbackPreferences.message case final message?) {
-      lines.add('播放设置导入失败：$message');
+      lines.add('播放与下载设置导入失败：$message');
     }
     return lines.isEmpty ? '压缩包中没有可导入的内容' : lines.join('\n');
   }

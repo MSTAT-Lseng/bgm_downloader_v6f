@@ -24,10 +24,11 @@ Flutter foundation and `shared_preferences`.
 ## Public API
 
 - `PlaybackPreferences.shared` loads before the first frame. `update` saves
-  the two options together under `BgmCore.playback` and notifies listeners once
-  on change. Invalid local values fall back to the default for each option.
+  the three options together under `BgmCore.playback` and notifies listeners
+  once on change. Invalid local values fall back to the default for each option.
 - `LongPressPlaybackRate` supports 1.5×, 2× (default) and 3×.
   `DoubleTapSeekDuration` supports 10 (default), 20, 30, 45 and 90 seconds.
+  `ConcurrentDownloadLimit` supports 1, 3 (default) and 5 concurrent downloads.
 - `URLRewriting` — interface with `rewrittenURL(Uri url) -> Uri`.
 - `URLRewriteCenter` — process-wide hook (`install(...)` and `rewrite(...)`)
   returning the original URL when no rewriter is installed.

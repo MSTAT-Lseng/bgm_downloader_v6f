@@ -4,6 +4,7 @@
 // configurable long-press speed and double-tap seek.
 
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:math' as math;
 
 import 'package:chewie/chewie.dart';
@@ -196,11 +197,16 @@ class SourceNativePlayerController extends ChangeNotifier {
     _clearStatusFields();
     notifyListeners();
 
-    final sanitized = sanitizeHeaders(headers, url: url, cookies: cookies);
-    final videoController = VideoPlayerController.networkUrl(
-      url,
-      httpHeaders: sanitized,
-    );
+    final VideoPlayerController videoController;
+    if (url.isScheme('file')) {
+      videoController = VideoPlayerController.file(File.fromUri(url));
+    } else {
+      final sanitized = sanitizeHeaders(headers, url: url, cookies: cookies);
+      videoController = VideoPlayerController.networkUrl(
+        url,
+        httpHeaders: sanitized,
+      );
+    }
     _videoController = videoController;
 
     void handleVideoEvent() {

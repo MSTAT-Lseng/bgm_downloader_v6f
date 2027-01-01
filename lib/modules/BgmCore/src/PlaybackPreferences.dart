@@ -38,7 +38,23 @@ enum DoubleTapSeekDuration {
       values.where((option) => option.seconds == value).firstOrNull;
 }
 
-/// The player, Settings and imports observe the same saved pair of values.
+enum ConcurrentDownloadLimit {
+  one(1),
+  three(3),
+  five(5);
+
+  const ConcurrentDownloadLimit(this.count);
+
+  static const defaultLimit = three;
+  final int count;
+  String get displayTitle => '$count 个';
+
+  static ConcurrentDownloadLimit? fromValue(Object? value) => value is int
+      ? values.where((option) => option.count == value).firstOrNull
+      : null;
+}
+
+/// The player, downloads, Settings and imports observe the same saved values.
 final class PlaybackPreferences extends ChangeNotifier {
   static final shared = PlaybackPreferences();
   static const _key = 'BgmCore.playback';
@@ -47,6 +63,8 @@ final class PlaybackPreferences extends ChangeNotifier {
   Future<void> _pending = Future.value();
   LongPressPlaybackRate _rate = LongPressPlaybackRate.defaultRate;
   DoubleTapSeekDuration _duration = DoubleTapSeekDuration.defaultDuration;
+  ConcurrentDownloadLimit _maxConcurrentDownloads =
+      ConcurrentDownloadLimit.defaultLimit;
 
   PlaybackPreferences({SharedPreferences? preferences}) {
     if (preferences != null) _load(preferences);
@@ -54,6 +72,7 @@ final class PlaybackPreferences extends ChangeNotifier {
 
   LongPressPlaybackRate get longPressPlaybackRate => _rate;
   DoubleTapSeekDuration get doubleTapSeekDuration => _duration;
+  ConcurrentDownloadLimit get maxConcurrentDownloads => _maxConcurrentDownloads;
 
   /// Load once at startup. Exports also wait for any outstanding menu choice.
   Future<void> prepare() async {
@@ -78,33 +97,51 @@ final class PlaybackPreferences extends ChangeNotifier {
             LongPressPlaybackRate.defaultRate,
         DoubleTapSeekDuration.fromValue(json['doubleTapSeekSeconds']) ??
             DoubleTapSeekDuration.defaultDuration,
+        ConcurrentDownloadLimit.fromValue(json['maxConcurrentDownloads']) ??
+            ConcurrentDownloadLimit.defaultLimit,
       );
     } on FormatException {
       // Keep the defaults if the saved entry is unreadable.
     }
   }
 
-  void _apply(LongPressPlaybackRate rate, DoubleTapSeekDuration duration) {
-    if (_rate == rate && _duration == duration) return;
+  void _apply(
+    LongPressPlaybackRate rate,
+    DoubleTapSeekDuration duration,
+    ConcurrentDownloadLimit maxConcurrentDownloads,
+  ) {
+    if (_rate == rate &&
+        _duration == duration &&
+        _maxConcurrentDownloads == maxConcurrentDownloads) {
+      return;
+    }
     _rate = rate;
     _duration = duration;
+    _maxConcurrentDownloads = maxConcurrentDownloads;
     notifyListeners();
   }
 
   /// Merge queued changes in order. A single preference write keeps imports
-  /// from publishing or persisting just one of the two options.
+  /// from publishing or persisting only a subset of options.
   Future<bool> update({
     LongPressPlaybackRate? longPressPlaybackRate,
     DoubleTapSeekDuration? doubleTapSeekDuration,
+    ConcurrentDownloadLimit? maxConcurrentDownloads,
   }) {
     final write = _pending.then((_) async {
       await _ensureLoaded();
       final rate = longPressPlaybackRate ?? _rate;
       final duration = doubleTapSeekDuration ?? _duration;
-      if (rate == _rate && duration == _duration) return false;
+      final limit = maxConcurrentDownloads ?? _maxConcurrentDownloads;
+      if (rate == _rate &&
+          duration == _duration &&
+          limit == _maxConcurrentDownloads) {
+        return false;
+      }
       final value = jsonEncode({
         'longPressRate': rate.rate,
         'doubleTapSeekSeconds': duration.seconds,
+        'maxConcurrentDownloads': limit.count,
       });
       final preferences = _preferences!;
       try {
@@ -116,7 +153,7 @@ final class PlaybackPreferences extends ChangeNotifier {
         await preferences.reload();
         rethrow;
       }
-      _apply(rate, duration);
+      _apply(rate, duration, limit);
       return true;
     });
     _pending = write.then<void>((_) {}, onError: (Object _) {});

@@ -41,6 +41,7 @@ lib/app  ->  feature modules  ->  BgmCore / BgmLogger
 | BgmImportExport | File-based import and export of favorites, search sources, URL rewrite rules and playback preferences | [BgmImportExport.md](BgmImportExport.md) |
 | BgmURLRewrite | URL rewrite rule store, engine, and management UI | [BgmURLRewrite.md](BgmURLRewrite.md) |
 | BgmOnboarding | First-launch onboarding sheet and preset module catalog | [BgmOnboarding.md](BgmOnboarding.md) |
+| BgmDownload | Video caching, HLS download/remux, and offline download management | [BgmDownload.md](BgmDownload.md) |
 
 ## App composition
 

@@ -240,7 +240,7 @@ void main() {
     );
     final updateTop = tester.getTopLeft(find.text('更新')).dy;
     expect(tester.getTopLeft(find.text('导入导出')).dy, lessThan(updateTop));
-    final playbackTop = tester.getTopLeft(find.text('播放')).dy;
+    final playbackTop = tester.getTopLeft(find.text('播放与下载')).dy;
     expect(playbackTop, greaterThan(updateTop));
     expect(tester.getTopLeft(find.text('杂项')).dy, greaterThan(playbackTop));
     expect(find.text('清理 WebView 缓存'), findsNothing);
@@ -267,6 +267,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2 倍'), findsOneWidget);
     expect(find.text('10 秒'), findsOneWidget);
+    expect(find.text('3 个'), findsOneWidget);
 
     Future<void> choose(String row, List<String> labels, String choice) async {
       await tester.ensureVisible(find.text(row));
@@ -289,16 +290,20 @@ void main() {
 
     await choose('长按播放倍速', ['1.5 倍', '2 倍', '3 倍'], '3 倍');
     await choose('双击快进时长', ['10 秒', '20 秒', '30 秒', '45 秒', '90 秒'], '45 秒');
+    await choose('同时下载视频数', ['1 个', '3 个', '5 个'], '5 个');
     expect(playback.longPressPlaybackRate, LongPressPlaybackRate.x3);
     expect(playback.doubleTapSeekDuration, DoubleTapSeekDuration.seconds45);
+    expect(playback.maxConcurrentDownloads, ConcurrentDownloadLimit.five);
 
     await playback.update(
       longPressPlaybackRate: LongPressPlaybackRate.x1_5,
       doubleTapSeekDuration: DoubleTapSeekDuration.seconds90,
+      maxConcurrentDownloads: ConcurrentDownloadLimit.one,
     );
     await tester.pumpAndSettle();
     expect(find.text('1.5 倍'), findsOneWidget);
     expect(find.text('90 秒'), findsOneWidget);
+    expect(find.text('1 个'), findsOneWidget);
   });
 
   testWidgets(

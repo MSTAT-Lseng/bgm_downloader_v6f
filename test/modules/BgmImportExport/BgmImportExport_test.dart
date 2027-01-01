@@ -145,6 +145,7 @@ void main() {
     await other.playback.update(
       longPressPlaybackRate: LongPressPlaybackRate.x3,
       doubleTapSeekDuration: DoubleTapSeekDuration.seconds45,
+      maxConcurrentDownloads: ConcurrentDownloadLimit.five,
     );
     final file = await other.service.exportArchive(to: temp);
     expect(
@@ -188,6 +189,7 @@ void main() {
     expect(jsonDecode(utf8.decode(files['playback/preferences.json']!)), {
       'long_press_playback_rate': 3,
       'double_tap_seek_seconds': 45,
+      'max_concurrent_downloads': 5,
     });
     expect(files['sources/com.example.alpha.zip'], alpha);
     expect(jsonDecode(utf8.decode(files['favorites/favorites.json']!)), [
@@ -212,6 +214,10 @@ void main() {
     expect(
       device.playback.doubleTapSeekDuration,
       DoubleTapSeekDuration.seconds45,
+    );
+    expect(
+      device.playback.maxConcurrentDownloads,
+      ConcurrentDownloadLimit.five,
     );
     expect(await device.favorites.listFavorites(), [favorite]);
     expect((await device.sources.listSources()).single.isEnabled, isFalse);
@@ -493,13 +499,14 @@ void main() {
     expect(jsonDecode(utf8.decode(files['playback/preferences.json']!)), {
       'long_press_playback_rate': 2,
       'double_tap_seek_seconds': 10,
+      'max_concurrent_downloads': 3,
     });
     final result = await device.service.importPayload(from: file);
     expect(result.hasFailures, isFalse);
     expect(result.didChangeContent, isFalse);
     expect(result.favorites.isPresent, isFalse);
     expect(result.urlRewrite.isPresent, isFalse);
-    expect(result.summaryMessage, '播放设置：与本地一致，无需更新');
+    expect(result.summaryMessage, '播放与下载设置：与本地一致，无需更新');
   });
 
   test('standalone playback values are applied together, once', () async {
@@ -513,25 +520,51 @@ void main() {
     expect(result.payloadKind, ImportExportPayloadKind.playbackPreferencesFile);
     expect(result.hasFailures, isFalse);
     expect(result.didChangeContent, isTrue);
-    expect(result.summaryMessage, '播放设置：长按播放倍速 1.5 倍，双击快进时长 90 秒');
+    expect(result.summaryMessage, '播放与下载设置：长按播放倍速 1.5 倍，双击快进时长 90 秒');
     expect((await restore(payload)).didChangeContent, isFalse);
-    for (final (rate, seconds) in [(4, 30), (3, 17), (3, 45.5)]) {
+    expect(
+      device.playback.maxConcurrentDownloads,
+      ConcurrentDownloadLimit.three,
+    );
+
+    final fullPayload = _json({
+      'long_press_playback_rate': 2,
+      'double_tap_seek_seconds': 30,
+      'max_concurrent_downloads': 1,
+    });
+    final fullResult = await restore(fullPayload);
+    expect(fullResult.hasFailures, isFalse);
+    expect(fullResult.didChangeContent, isTrue);
+    expect(
+      fullResult.summaryMessage,
+      '播放与下载设置：长按播放倍速 2 倍，双击快进时长 30 秒，同时下载视频数 1 个',
+    );
+    expect(device.playback.maxConcurrentDownloads, ConcurrentDownloadLimit.one);
+
+    for (final (rate, seconds, limit) in [
+      (4, 30, 3),
+      (3, 17, 3),
+      (3, 45.5, 3),
+      (3, 30, 4),
+    ]) {
       final invalid = await restore(
         _json({
           'long_press_playback_rate': rate,
           'double_tap_seek_seconds': seconds,
+          'max_concurrent_downloads': limit,
         }),
       );
       expect(invalid.playbackPreferences.isFailure, isTrue);
       expect(invalid.hasFailures, isTrue);
       expect(invalid.didChangeContent, isFalse);
     }
-    expect(changes, 1);
-    expect(device.playback.longPressPlaybackRate, LongPressPlaybackRate.x1_5);
+    expect(changes, 2);
+    expect(device.playback.longPressPlaybackRate, LongPressPlaybackRate.x2);
     expect(
       device.playback.doubleTapSeekDuration,
-      DoubleTapSeekDuration.seconds90,
+      DoubleTapSeekDuration.seconds30,
     );
+    expect(device.playback.maxConcurrentDownloads, ConcurrentDownloadLimit.one);
   });
 
   test(
@@ -574,7 +607,7 @@ void main() {
         expect(result.favorites.summary?.inserted, 1);
         expect(result.playbackPreferences.isFailure, isTrue);
         expect(result.hasFailures, isTrue);
-        expect(result.summaryMessage, contains('播放设置导入失败'));
+        expect(result.summaryMessage, contains('播放与下载设置导入失败'));
       }
       expect(device.playback.longPressPlaybackRate, LongPressPlaybackRate.x3);
       expect(

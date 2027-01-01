@@ -12,6 +12,7 @@ export 'src/SourceModuleModels.dart';
 export 'src/SourceModuleStore.dart';
 export 'src/SourceModuleTile.dart';
 export 'src/SourceNativePlayerView.dart';
+export 'src/SourceOfflinePlayerPage.dart';
 export 'src/SourcePlaybackPage.dart';
 export 'src/SourceUpdateClient.dart';
 export 'src/SourceWatchSheet.dart';

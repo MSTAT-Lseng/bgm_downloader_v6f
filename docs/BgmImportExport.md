@@ -46,7 +46,7 @@ import-export.json          format_version, module_version, exported_at, favorit
 favorites/favorites.json    JSON array of FavoriteEntry
 sources/<package>.zip       original installed source package bytes
 url-rewrite/rules.json      JSON array of URLRewriteRule
-playback/preferences.json   JSON object with long_press_playback_rate and double_tap_seek_seconds
+playback/preferences.json   JSON object with long_press_playback_rate, double_tap_seek_seconds and max_concurrent_downloads
 ```
 
 The Settings file picker accepts standalone JSON payloads and ZIPs. A full archive may be wrapped
@@ -65,10 +65,13 @@ export, including an unreadable installed source, never publishes a partial ZIP.
 - `URLRewriteStore.importRules` inserts unknown names as user rules at the top
   in archive order, skips built-ins, and updates user rules in place only for
   higher versions. Invalid patterns, names, versions and duplicates are counted.
-- Both playback numbers must match the [supported options](BgmCore.md).
-  A missing or invalid referenced file fails only the playback section.
-  Older backups without `playback_preferences_file` leave both settings intact.
-  Reimporting the same pair reports no change.
+- Both playback numbers and the optional `max_concurrent_downloads` must match
+  the [supported options](BgmCore.md). A missing or invalid referenced file
+  fails only the playback and download settings section. Older backups without
+  `playback_preferences_file` leave all settings intact; older
+  `preferences.json` payloads without `max_concurrent_downloads` leave the
+  local concurrent download limit unchanged. Reimporting the same values
+  reports no change.
 - An invalid or unsupported manifest produces a failed result before any
   store changes. After a valid manifest, failures are reported separately for
   favorites, each source, URL rewrite rules and playback preferences. Standalone file read errors,

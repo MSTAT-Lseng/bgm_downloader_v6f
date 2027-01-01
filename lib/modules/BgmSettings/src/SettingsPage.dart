@@ -692,7 +692,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 listenable: playback,
                 builder: (context, _) => GlassGroupedSection(
                   surfaceStyle: GlassSurfaceStyle.solid,
-                  header: const Text('播放'),
+                  header: const Text('播放与下载'),
                   children: [
                     _playbackOption(
                       title: '长按播放倍速',
@@ -715,6 +715,17 @@ class _SettingsPageState extends State<SettingsPage> {
                       label: (duration) => duration.displayTitle,
                       save: (duration) =>
                           playback.update(doubleTapSeekDuration: duration),
+                    ),
+                    _playbackOption(
+                      title: '同时下载视频数',
+                      titleStyle: rowTitle,
+                      icon: CupertinoIcons.arrow_down_circle,
+                      hint: '选择同时下载的视频数量上限',
+                      selected: playback.maxConcurrentDownloads,
+                      options: ConcurrentDownloadLimit.values,
+                      label: (limit) => limit.displayTitle,
+                      save: (limit) =>
+                          playback.update(maxConcurrentDownloads: limit),
                     ),
                   ],
                 ),

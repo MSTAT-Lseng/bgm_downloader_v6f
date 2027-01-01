@@ -68,7 +68,7 @@ via an injected `FavoriteMetadataLoader` closure from the app layer.
 - `FavoriteStatusFilterBar` — scrollable filter bar accepting `selectedFilter`, `counts`, and `onSelectFilter`.
 - `FavoriteSubjectTile` — list row accepting `entry`, optional `metadata`, `isLoadingMetadata`, `imageLoader`, `onTap`, and `showSeparator`.
 - `FavoritesPageController` — owns the favorites `ScrollController`, persistent `cachedMetadata` map across tab switches, `reloadFavorites()`, and `updateCachedMetadata(metadata, subjectID)`.
-- `FavoritesPage` — entry widget for the favorites tab; accepts optional `store`, `metadataLoader`, `imageLoader`, `onSelectFavorite`, `controller`, `topInset`, and `bottomInset`.
+- `FavoritesPage` — entry widget for the favorites tab; accepts optional `store`, `metadataLoader`, `imageLoader`, `onSelectFavorite`, `controller`, `topInset`, and `bottomInset`. The app shell (`MainTabShell`) places a top-right download management button in the Favorites tab app bar.
 - `showFavoriteEditorSheet(...)` — presents `FavoriteEditorSheet` inside a liquid glass half/large `GlassModalSheet`.
 - `FavoriteEditorSheet` — modal editor body accepting `subjectID`, optional `subjectTitle`, `existingEntry`, `store`, `onDidSave`, and `onDidRemove`.
 

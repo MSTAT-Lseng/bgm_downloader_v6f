@@ -14,6 +14,8 @@ import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 
 import '../modules/BgmCalendar/BgmCalendar.dart';
 import '../modules/BgmComments/BgmComments.dart';
+import '../modules/BgmCore/BgmCore.dart';
+import '../modules/BgmDownload/BgmDownload.dart';
 import '../modules/BgmFavorite/BgmFavorite.dart';
 import '../modules/BgmImportExport/BgmImportExport.dart';
 import '../modules/BgmLogger/BgmLogger.dart';
@@ -21,6 +23,7 @@ import '../modules/BgmOnboarding/BgmOnboarding.dart';
 import '../modules/BgmSearch/BgmSearch.dart';
 import '../modules/BgmSettings/BgmSettings.dart';
 import '../modules/BgmSourceModule/BgmSourceModule.dart';
+import '../modules/BgmSourceParser/BgmSourceParser.dart';
 import '../modules/BgmSubjectDetail/BgmSubjectDetail.dart';
 import '../modules/BgmURLRewrite/BgmURLRewrite.dart';
 
@@ -48,6 +51,10 @@ class _MainTabShellState extends State<MainTabShell> {
   bool _checkingOnboarding = false;
   bool _startedUpdateCheck = false;
   final SubjectDetailClient _subjectDetailClient = SubjectDetailClient();
+  final DownloadManager _downloadManager = DownloadManager(
+    playbackPreferences: PlaybackPreferences.shared,
+  );
+  bool _isPresentingDownloadSheet = false;
   final CalendarPageController _calendarController = CalendarPageController();
   final FavoritesPageController _favoritesController =
       FavoritesPageController();
@@ -72,6 +79,8 @@ class _MainTabShellState extends State<MainTabShell> {
   @override
   void initState() {
     super.initState();
+    _downloadManager.setStreamResolver(_makeDownloadStreamResolver());
+    unawaited(_downloadManager.prepare());
     _sourcesController.addListener(_handleSourcesControllerChanged);
     _lifecycle = AppLifecycleListener(onResume: _ensureOnboarding);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -378,6 +387,164 @@ class _MainTabShellState extends State<MainTabShell> {
     );
   }
 
+  void _openDownloadList() {
+    _logger.v('Navigating from Favorites to Downloads');
+    Navigator.of(context)
+        .push(GlassPageRoute<void>(builder: (_) => _makeDownloadListPage()));
+  }
+
+  DownloadStreamResolver _makeDownloadStreamResolver({
+    SourceParserSession? preferredSession,
+  }) {
+    final store = _sourceModuleStore;
+    final preferredPackage = preferredSession?.package.manifest.packageName;
+    return (packageName, playPageURL) async {
+      final session =
+          (preferredSession != null && preferredPackage == packageName)
+          ? preferredSession
+          : await store.makeSession(packageName);
+      final outcome = await session.resolveVideo(playPageURL);
+      switch (outcome) {
+        case SourceVideoStreamOutcome(:final stream):
+          final headers = Map<String, String>.from(stream.headers);
+          if (!headers.keys.any((k) => k.toLowerCase() == 'user-agent')) {
+            headers['User-Agent'] =
+                session.package.manifest.features.video?.userAgent ??
+                session.package.manifest.userAgent ??
+                BgmSourceParser.defaultUserAgent;
+          }
+          final hasCookieHeader = headers.keys.any(
+            (k) => k.toLowerCase() == 'cookie',
+          );
+          final sessionStore = session.store;
+          return DownloadStreamResolved(
+            DownloadResolvedStream(
+              url: stream.url,
+              headers: headers,
+              cookieProvider: hasCookieHeader
+                  ? null
+                  : (url) => sessionStore.cookieHeader(url: url),
+            ),
+          );
+        case SourceVideoOpenInBrowser():
+          return const DownloadStreamRequiresWebView();
+        case SourceVideoRequiresCookieVerification():
+          return const DownloadStreamRequiresCookieVerification();
+      }
+    };
+  }
+
+  DownloadListPage _makeDownloadListPage() {
+    return DownloadListPage(
+      manager: _downloadManager,
+      onPlayVideo: (task, file) {
+        if (!mounted) return;
+        if (!file.existsSync()) {
+          unawaited(
+            GlassDialog.show<void>(
+              context: context,
+              title: '无法播放',
+              message: '本地视频文件不存在。',
+              actions: <GlassDialogAction>[
+                GlassDialogAction(
+                  label: '好',
+                  isPrimary: true,
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
+            ),
+          );
+          return;
+        }
+        final int? fileSizeBytes = switch (task.state) {
+          DownloadTaskCompleted(:final fileSize) => fileSize,
+          _ => null,
+        };
+        Navigator.of(context).push(
+          GlassPageRoute<void>(
+            builder: (_) => SourceOfflinePlayerPage(
+              file: file,
+              seriesTitle: task.seriesTitle,
+              episodeTitle: task.episodeTitle,
+              sourceInfo: task.sourceSubtitle,
+              fileSizeBytes: fileSizeBytes,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _presentDownloadSelectionSheet({
+    required BuildContext playbackContext,
+    required SourcePlaybackDownloadContext downloadContext,
+    required VoidCallback pausePlayback,
+  }) {
+    if (_isPresentingDownloadSheet || !playbackContext.mounted) return;
+    _isPresentingDownloadSheet = true;
+
+    final packageName = downloadContext.session.package.manifest.packageName;
+    final sourceName = downloadContext.session.package.manifest.name;
+    final lines = [
+      for (final line in downloadContext.lines)
+        DownloadCatalogLine(
+          title: line.title,
+          episodes: [
+            for (final ep in line.episodes)
+              DownloadCatalogEpisode(
+                title: ep.title,
+                playPageURL: ep.playPageURL,
+              ),
+          ],
+        ),
+    ];
+    final activeEpisode = downloadContext.activeEpisode;
+    final initialSelectedEpisode = activeEpisode != null
+        ? (lineIndex: activeEpisode.section, episodeIndex: activeEpisode.item)
+        : null;
+
+    unawaited(
+      showDownloadSelectionSheet(
+        playbackContext,
+        seriesTitle: downloadContext.item.title,
+        lines: lines,
+        initialLineIndex: downloadContext.currentLineIndex,
+        initialSelectedEpisode: initialSelectedEpisode,
+        manager: _downloadManager,
+        existingStatusProvider: (playPageURL) =>
+            _downloadManager.existingStatus(
+              sourcePackageName: packageName,
+              playPageURL: playPageURL,
+            ),
+        onConfirmDownload: (sheetContext, selectedLine, selectedEpisodes) {
+          final resolver = _makeDownloadStreamResolver(
+            preferredSession: downloadContext.session,
+          );
+          _downloadManager.enqueueBatch(
+            seriesTitle: downloadContext.item.title,
+            sourcePackageName: packageName,
+            sourceName: sourceName,
+            lineTitle: selectedLine.title,
+            episodes: selectedEpisodes,
+            preferredResolver: resolver,
+          );
+          Navigator.of(sheetContext).pop();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!playbackContext.mounted) return;
+            pausePlayback();
+            unawaited(
+              Navigator.of(playbackContext).push(
+                GlassPageRoute<void>(builder: (_) => _makeDownloadListPage()),
+              ),
+            );
+          });
+        },
+      ).whenComplete(() {
+        _isPresentingDownloadSheet = false;
+      }),
+    );
+  }
+
   Future<bool> _openExternalURL(Uri url) async {
     _logger.v('Opening external URL: $url');
     var opened = false;
@@ -544,6 +711,14 @@ class _MainTabShellState extends State<MainTabShell> {
                 final destination = SourcePlaybackPage.makeDestination(
                   session: session,
                   item: item,
+                  onRequestDownload:
+                      (playbackContext, downloadContext, pausePlayback) {
+                        _presentDownloadSelectionSheet(
+                          playbackContext: playbackContext,
+                          downloadContext: downloadContext,
+                          pausePlayback: pausePlayback,
+                        );
+                      },
                 );
                 dismissSheetAndPush(destination);
               },
@@ -681,6 +856,7 @@ class _MainTabShellState extends State<MainTabShell> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _downloadManager.dispose();
     _sourcesController.removeListener(_handleSourcesControllerChanged);
     _calendarController.dispose();
     _favoritesController.dispose();
@@ -755,6 +931,14 @@ class _MainTabShellState extends State<MainTabShell> {
                   icon: const Icon(CupertinoIcons.search),
                   semanticLabel: '搜索番剧',
                   onPressed: _calendarController.toggleSearch,
+                ),
+              ]
+            : isFavoritesTab
+            ? <Widget>[
+                GlassIconButton(
+                  icon: const Icon(CupertinoIcons.arrow_down_circle),
+                  semanticLabel: '缓存下载',
+                  onPressed: _openDownloadList,
                 ),
               ]
             : isSourcesTab

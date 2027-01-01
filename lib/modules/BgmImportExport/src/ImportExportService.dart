@@ -20,7 +20,11 @@ import 'ImportExportError.dart';
 import 'ImportExportModels.dart';
 import 'ImportExportZip.dart';
 
-typedef _PlaybackPayload = ({num rate, num seconds});
+typedef _PlaybackPayload = ({
+  num rate,
+  num seconds,
+  Object? maxConcurrentDownloads,
+});
 
 /// Serializes backup and restore operations on the supplied stores.
 class ImportExportService {
@@ -67,6 +71,7 @@ class ImportExportService {
       final playback = (
         rate: _playback.longPressPlaybackRate.rate,
         seconds: _playback.doubleTapSeekDuration.seconds,
+        maxConcurrentDownloads: _playback.maxConcurrentDownloads.count,
       );
       final usedNames = <String>{};
       final manifest = ImportExportManifest(
@@ -101,7 +106,9 @@ class ImportExportService {
       BgmImportExport.logger.i(
         'Exported $fileName (favorites=${favorites.length}, '
         'sources=${records.length}, rules=${rules.length}, '
-        'playbackRate=${playback.rate}, doubleTapSeekSeconds=${playback.seconds})',
+        'playbackRate=${playback.rate}, '
+        'doubleTapSeekSeconds=${playback.seconds}, '
+        'maxConcurrentDownloads=${playback.maxConcurrentDownloads})',
       );
       return file;
     } catch (error, stack) {
@@ -155,6 +162,7 @@ class ImportExportService {
       final payload = {
         'double_tap_seek_seconds': playback.seconds,
         'long_press_playback_rate': playback.rate,
+        'max_concurrent_downloads': playback.maxConcurrentDownloads,
       };
       yield (path: path, data: utf8.encode(jsonEncode(payload)));
     }
@@ -279,7 +287,7 @@ class ImportExportService {
     final playback = await _importSection(
       archive,
       manifest.playbackPreferencesFile,
-      '播放设置',
+      '播放与下载设置',
       _decodePlayback,
       _importPlayback,
     );
@@ -349,11 +357,17 @@ class ImportExportService {
   }
 
   static _PlaybackPayload? _decodePlayback(Object? json) {
-    if (json case {
-      'long_press_playback_rate': num rate,
-      'double_tap_seek_seconds': num seconds,
-    }) {
-      return (rate: rate, seconds: seconds);
+    if (json
+        case {
+          'long_press_playback_rate': num rate,
+          'double_tap_seek_seconds': num seconds,
+        }
+        when json is Map<String, dynamic>) {
+      final rawLimit = json['max_concurrent_downloads'];
+      if (rawLimit != null && rawLimit is! num) {
+        return null;
+      }
+      return (rate: rate, seconds: seconds, maxConcurrentDownloads: rawLimit);
     }
     return null;
   }
@@ -365,17 +379,30 @@ class ImportExportService {
     final duration = DoubleTapSeekDuration.fromValue(payload.seconds);
     if (rate == null || duration == null) {
       return const PlaybackPreferencesImportOutcome.failed(
-        '播放设置包含不支持的选项值，已跳过。',
+        '播放与下载设置包含不支持的选项值，已跳过。',
       );
+    }
+    ConcurrentDownloadLimit? importedLimit;
+    if (payload.maxConcurrentDownloads != null) {
+      importedLimit = ConcurrentDownloadLimit.fromValue(
+        payload.maxConcurrentDownloads,
+      );
+      if (importedLimit == null) {
+        return const PlaybackPreferencesImportOutcome.failed(
+          '播放与下载设置包含不支持的选项值，已跳过。',
+        );
+      }
     }
     try {
       final changed = await _playback.update(
         longPressPlaybackRate: rate,
         doubleTapSeekDuration: duration,
+        maxConcurrentDownloads: importedLimit,
       );
       return PlaybackPreferencesImportOutcome.imported((
         longPressPlaybackRate: rate,
         doubleTapSeekDuration: duration,
+        maxConcurrentDownloads: importedLimit,
         didChange: changed,
       ));
     } catch (error, stack) {
@@ -384,7 +411,9 @@ class ImportExportService {
         error: error,
         stackTrace: stack,
       );
-      return const PlaybackPreferencesImportOutcome.failed('无法保存播放设置，请稍后重试。');
+      return const PlaybackPreferencesImportOutcome.failed(
+        '无法保存播放与下载设置，请稍后重试。',
+      );
     }
   }
 

@@ -15,6 +15,42 @@ import 'SourceBrowserPage.dart';
 import 'SourceModuleError.dart';
 import 'SourceNativePlayerView.dart';
 
+/// A single line/group entry passed when requesting a download from playback.
+class SourcePlaybackDownloadLine {
+  final String title;
+  final List<SourceEpisode> episodes;
+
+  const SourcePlaybackDownloadLine({
+    required this.title,
+    required this.episodes,
+  });
+}
+
+/// Snapshot of loaded lines, active line, and current episode passed when
+/// requesting a download from [SourcePlaybackPage].
+class SourcePlaybackDownloadContext {
+  final SourceParserSession session;
+  final SourceSearchItem item;
+  final List<SourcePlaybackDownloadLine> lines;
+  final int currentLineIndex;
+  final ({int section, int item})? activeEpisode;
+
+  const SourcePlaybackDownloadContext({
+    required this.session,
+    required this.item,
+    required this.lines,
+    required this.currentLineIndex,
+    required this.activeEpisode,
+  });
+}
+
+/// Callback invoked when the user taps the download button on playback.
+typedef SourcePlaybackDownloadCallback = void Function(
+  BuildContext context,
+  SourcePlaybackDownloadContext downloadContext,
+  VoidCallback pausePlayback,
+);
+
 class _EpisodeSection {
   final String title;
   final List<SourceEpisode> episodes;
@@ -48,11 +84,13 @@ class SourcePlaybackPage extends StatefulWidget {
 
   final SourceParserSession session;
   final SourceSearchItem item;
+  final SourcePlaybackDownloadCallback? onRequestDownload;
 
   const SourcePlaybackPage({
     super.key,
     required this.session,
     required this.item,
+    this.onRequestDownload,
   });
 
   /// Routes directly to [SourceBrowserPage] when native episode parsing is
@@ -60,6 +98,7 @@ class SourcePlaybackPage extends StatefulWidget {
   static Widget makeDestination({
     required SourceParserSession session,
     required SourceSearchItem item,
+    SourcePlaybackDownloadCallback? onRequestDownload,
   }) {
     if (!session.supportsNativeEpisodes) {
       final action = session.makeEpisodesWebViewAction(item.detailURL);
@@ -70,7 +109,11 @@ class SourcePlaybackPage extends StatefulWidget {
         title: item.title,
       );
     }
-    return SourcePlaybackPage(session: session, item: item);
+    return SourcePlaybackPage(
+      session: session,
+      item: item,
+      onRequestDownload: onRequestDownload,
+    );
   }
 
   @override
@@ -85,6 +128,7 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
   final _activeEpisode = ValueNotifier<_ActiveEpisode?>(null);
 
   List<_EpisodeSection> _sections = const <_EpisodeSection>[];
+  int _displayedSection = 0;
   _PlaybackOp _retryOperation = const _PlaybackOp.catalog();
   int _operationID = 0;
   bool _hasLeft = false;
@@ -198,7 +242,10 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
                 );
               }
             }
-            setState(() => _sections = built);
+            setState(() {
+              _sections = built;
+              _displayedSection = 0;
+            });
             if (built.isEmpty) {
               _playerController.showStatus('该搜索源未返回剧集，请返回选择其他结果或搜索源。');
             } else {
@@ -362,6 +409,32 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
     return 'ERROR';
   }
 
+  void _handleDownloadTapped() {
+    final callback = widget.onRequestDownload;
+    if (callback == null || _sections.isEmpty) return;
+    final active = _activeEpisode.value;
+    final currentLine =
+        (_displayedSection >= 0 && _displayedSection < _sections.length)
+        ? _displayedSection
+        : 0;
+    final downloadContext = SourcePlaybackDownloadContext(
+      session: widget.session,
+      item: widget.item,
+      lines: [
+        for (final section in _sections)
+          SourcePlaybackDownloadLine(
+            title: section.title,
+            episodes: section.episodes,
+          ),
+      ],
+      currentLineIndex: currentLine,
+      activeEpisode: active != null
+          ? (section: active.op.section, item: active.op.item)
+          : null,
+    );
+    callback(context, downloadContext, _playerController.pause);
+  }
+
   @override
   Widget build(BuildContext context) {
     final bgColor = CupertinoColors.systemGroupedBackground.resolveFrom(
@@ -403,6 +476,17 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
+          actions: widget.onRequestDownload != null
+              ? <Widget>[
+                  GlassIconButton(
+                    icon: const Icon(CupertinoIcons.arrow_down_circle),
+                    semanticLabel: '缓存下载',
+                    onPressed: _sections.isNotEmpty
+                        ? _handleDownloadTapped
+                        : null,
+                  ),
+                ]
+              : null,
         ),
         body: Material(
           type: MaterialType.transparency,
@@ -426,6 +510,10 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
                     child: _EpisodeList(
                       key: ObjectKey(_sections),
                       sections: _sections,
+                      displayedSection: _displayedSection,
+                      onDisplayedSectionChanged: (index) {
+                        setState(() => _displayedSection = index);
+                      },
                       activeEpisode: _activeEpisode,
                       onPlay: (op) => unawaited(_run(op)),
                     ),
@@ -442,12 +530,16 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
 /// Browsing a group never changes the catalog indices used by playback or retry.
 class _EpisodeList extends StatefulWidget {
   final List<_EpisodeSection> sections;
+  final int displayedSection;
+  final ValueChanged<int> onDisplayedSectionChanged;
   final ValueListenable<_ActiveEpisode?> activeEpisode;
   final ValueChanged<_PlaybackOp> onPlay;
 
   const _EpisodeList({
     super.key,
     required this.sections,
+    required this.displayedSection,
+    required this.onDisplayedSectionChanged,
     required this.activeEpisode,
     required this.onPlay,
   });
@@ -458,7 +550,6 @@ class _EpisodeList extends StatefulWidget {
 
 class _EpisodeListState extends State<_EpisodeList> {
   final _scrollController = ScrollController(keepScrollOffset: false);
-  int _displayedSection = 0;
 
   @override
   void dispose() {
@@ -467,14 +558,14 @@ class _EpisodeListState extends State<_EpisodeList> {
   }
 
   void _displaySection(int index) {
-    if (!mounted || index == _displayedSection) return;
-    setState(() => _displayedSection = index);
+    if (!mounted || index == widget.displayedSection) return;
+    widget.onDisplayedSectionChanged(index);
     _scrollController.jumpTo(0);
   }
 
   @override
   Widget build(BuildContext context) {
-    final section = _displayedSection;
+    final section = widget.displayedSection;
     final episodes = widget.sections[section].episodes;
     final padding = MediaQuery.paddingOf(context);
     return CustomScrollView(

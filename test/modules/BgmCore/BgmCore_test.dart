@@ -18,6 +18,7 @@ void main() {
         preferences.doubleTapSeekDuration,
         DoubleTapSeekDuration.seconds10,
       );
+      expect(preferences.maxConcurrentDownloads, ConcurrentDownloadLimit.three);
 
       var notifications = 0;
       preferences.addListener(() => notifications++);
@@ -27,34 +28,48 @@ void main() {
       final duration = preferences.update(
         doubleTapSeekDuration: DoubleTapSeekDuration.seconds45,
       );
+      final limit = preferences.update(
+        maxConcurrentDownloads: ConcurrentDownloadLimit.five,
+      );
       await preferences.prepare();
       expect(await rate, isTrue);
       expect(await duration, isTrue);
+      expect(await limit, isTrue);
       expect(
         await preferences.update(
           longPressPlaybackRate: LongPressPlaybackRate.x3,
         ),
         isFalse,
       );
-      expect(notifications, 2);
+      expect(notifications, 3);
 
       final restored = PlaybackPreferences();
       addTearDown(restored.dispose);
       await restored.prepare();
       expect(restored.longPressPlaybackRate, LongPressPlaybackRate.x3);
       expect(restored.doubleTapSeekDuration, DoubleTapSeekDuration.seconds45);
+      expect(restored.maxConcurrentDownloads, ConcurrentDownloadLimit.five);
+
+      expect(
+        await preferences.update(
+          maxConcurrentDownloads: ConcurrentDownloadLimit.one,
+        ),
+        isTrue,
+      );
+      expect(preferences.maxConcurrentDownloads, ConcurrentDownloadLimit.one);
     },
   );
 
   test('invalid stored options fall back independently', () async {
     SharedPreferences.setMockInitialValues({
-      'BgmCore.playback': '{"longPressRate":4,"doubleTapSeekSeconds":20}',
+      'BgmCore.playback': '{"longPressRate":4,"doubleTapSeekSeconds":20,"maxConcurrentDownloads":4}',
     });
     final preferences = PlaybackPreferences();
     addTearDown(preferences.dispose);
     await preferences.prepare();
     expect(preferences.longPressPlaybackRate, LongPressPlaybackRate.x2);
     expect(preferences.doubleTapSeekDuration, DoubleTapSeekDuration.seconds20);
+    expect(preferences.maxConcurrentDownloads, ConcurrentDownloadLimit.three);
   });
 
   test('a failed write preserves both options and allows a retry', () async {
