@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 
 import '../../BgmCore/BgmCore.dart';
 import 'BgmSubjectDetail.dart';
+import 'SubjectCharacterModels.dart';
 import 'SubjectEpisodeModels.dart';
 import 'SubjectModels.dart';
 
@@ -349,6 +350,67 @@ class SubjectDetailClient {
       final byteLength = utf8.encode(rawBody).length;
       BgmSubjectDetail.logger.e(
         'Failed to decode subject $id detail ($byteLength bytes)',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
+    }
+  }
+
+  /// Fetches all characters and their credited actors in the order returned by
+  /// Bangumi (`GET /v0/subjects/{subject_id}/characters`).
+  Future<List<SubjectCharacter>> fetchCharacters(
+    int subjectID, {
+    CancelToken? cancelToken,
+  }) async {
+    if (subjectID < 1) {
+      throw SubjectDetailClientError.invalidSubjectID(subjectID);
+    }
+
+    final endpointURL = _appendPath(<String>[
+      'v0',
+      'subjects',
+      '$subjectID',
+      'characters',
+    ]);
+    BgmSubjectDetail.logger.v('Fetching characters for subject $subjectID');
+    final rawBody = await _getJsonBody(
+      endpointURL,
+      cancelToken: cancelToken,
+      networkErrorMessage: 'Characters request failed for subject $subjectID',
+      nonHttpErrorMessage:
+          'Characters request returned non-HTTP response for subject $subjectID',
+      httpErrorPrefix: 'Characters for subject $subjectID',
+    );
+
+    try {
+      final decoded = jsonDecode(rawBody);
+      if (decoded is! List) {
+        throw const FormatException(
+          'Expected response root to be a JSON array.',
+        );
+      }
+      final characters = List<SubjectCharacter>.unmodifiable(
+        decoded.map((item) {
+          if (item is Map<String, dynamic>) {
+            return SubjectCharacter.fromJson(item);
+          }
+          if (item is Map) {
+            return SubjectCharacter.fromJson(item.cast<String, dynamic>());
+          }
+          throw const FormatException(
+            'Expected character array items to be JSON objects.',
+          );
+        }),
+      );
+      BgmSubjectDetail.logger.i(
+        'Fetched ${characters.length} characters for subject $subjectID',
+      );
+      return characters;
+    } catch (error, stackTrace) {
+      final byteLength = utf8.encode(rawBody).length;
+      BgmSubjectDetail.logger.e(
+        'Failed to decode characters for subject $subjectID ($byteLength bytes)',
         error: error,
         stackTrace: stackTrace,
       );

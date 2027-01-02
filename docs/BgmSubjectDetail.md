@@ -3,16 +3,20 @@
 ## Status
 
 Backend and UI are implemented (`BgmSubjectDetail`, `SubjectModels`,
+`SubjectCharacterModels`, `SubjectCharacterSection`,
+`SubjectCharacterDetailSheet`, `SubjectColorTheme`,
 `SubjectEpisodeModels`, `SubjectDetailClient`, `SubjectCoverImageLoader`,
-`SubjectRatingStars`, `SubjectTabBar`, `SubjectTagFlow`,
-`SubjectDetailInfoViews`, `SubjectEpisodeSection`, `SubjectEpisodeDetailSheet`,
-`SubjectDetailPage`, `SubjectDetailPageController`).
+`SubjectTabBar`, `SubjectTagFlow`, `SubjectDetailInfoViews`,
+`SubjectEpisodeSection`, `SubjectEpisodeDetailSheet`, `SubjectDetailPage`,
+`SubjectDetailPageController`).
 
 ## Responsibility
 
 Fetches and parses Bangumi subject details from
-`GET /v0/subjects/{subject_id}` (operation `getSubjectById`, schema `Subject`)
-and chapter/episode lists from `GET /v0/episodes` (operation `getEpisodes`,
+`GET /v0/subjects/{subject_id}` (operation `getSubjectById`, schema `Subject`),
+characters from `GET /v0/subjects/{subject_id}/characters` (operation
+`getRelatedCharactersBySubjectId`, schema `RelatedCharacter`), and
+chapter/episode lists from `GET /v0/episodes` (operation `getEpisodes`,
 schema `Paged[Episode]`), based on <https://bangumi.github.io/api/#/>, and
 renders the subject detail screen.
 
@@ -20,18 +24,21 @@ renders the subject detail screen.
 
 - `lib/modules/BgmSubjectDetail/BgmSubjectDetail.dart` — module barrel file.
 - `lib/modules/BgmSubjectDetail/src/SubjectModels.dart` — response models and display helpers.
+- `lib/modules/BgmSubjectDetail/src/SubjectCharacterModels.dart` — characters, credited actors, their images, and display/URL helpers.
+- `lib/modules/BgmSubjectDetail/src/SubjectCharacterSection.dart` — horizontal character carousel section (`角色`) for the overview tab plus reusable top-aligned avatar widget (`TopAlignedAvatarImage`).
+- `lib/modules/BgmSubjectDetail/src/SubjectCharacterDetailSheet.dart` — half/large liquid glass detail sheet displaying character portrait, role relation, type, credited voice actors, and summary.
+- `lib/modules/BgmSubjectDetail/src/SubjectColorTheme.dart` — dominant cover color analyzer and adaptive dark/light theme palette generator with WCAG contrast enforcement.
 - `lib/modules/BgmSubjectDetail/src/SubjectEpisodeModels.dart` — episode/chapter models (`SubjectEpisode`, `SubjectEpisodeType`, `SubjectEpisodePage`) and display formatting helpers.
 - `lib/modules/BgmSubjectDetail/src/SubjectDetailClient.dart` — network client and error types.
-- `lib/modules/BgmSubjectDetail/src/SubjectDetailPage.dart` — entry page (`SubjectDetailPreview` + detail layout with blurred cover header, title and metadata beside cover, inline watch/favorite action row, four content tabs, expandable summary, and episode loading).
+- `lib/modules/BgmSubjectDetail/src/SubjectDetailPage.dart` — entry page (`SubjectDetailPreview` + unblurred full-bleed cover hero fading smoothly into the cover-derived theme background, centered title and metadata pills, liquid glass watch/favorite action row, four content tabs, character carousel, expandable summary, and episode loading).
 - `lib/modules/BgmSubjectDetail/src/SubjectEpisodeSection.dart` — overview episode grid section with conditional chapter-type filter chips and pagination support.
-- `lib/modules/BgmSubjectDetail/src/SubjectEpisodeDetailSheet.dart` — half-sheet detail view displaying full episode Chinese/original titles, type, air date, duration, and description.
+- `lib/modules/BgmSubjectDetail/src/SubjectEpisodeDetailSheet.dart` — half/large liquid glass detail sheet displaying full episode Chinese/original titles, type, air date, duration, and description.
 - `lib/modules/BgmSubjectDetail/src/SubjectDetailInfoViews.dart` — shared row components and section views for Wiki infobox, rating distribution, and online collection statistics.
-- `lib/modules/BgmSubjectDetail/src/SubjectRatingStars.dart` — 5-star rating bar mapping 0–10 scores to full, half, and empty stars.
-- `lib/modules/BgmSubjectDetail/src/SubjectTabBar.dart` — 4-tab bar (`概览`, `Wiki`, `统计`, `吐槽`) with animated underline indicator.
+- `lib/modules/BgmSubjectDetail/src/SubjectTabBar.dart` — 4-tab bar (`概览`, `Wiki`, `统计`, `吐槽`) with animated underline indicator and theme tint overrides.
 - `lib/modules/BgmSubjectDetail/src/SubjectTagFlow.dart` — self-sizing wrapping flow layout for outlined tag chips.
-- `lib/modules/BgmSubjectDetail/src/SubjectCoverImageLoader.dart` — cover image loader with downsampling, off-main-thread decoding, caching, and deduplication.
+- `lib/modules/BgmSubjectDetail/src/SubjectCoverImageLoader.dart` — image loader with downsampling, off-main-thread decoding, caching, and deduplication (shared by covers and character/actor avatars).
 - `lib/modules/BgmSubjectDetail/src/BgmSubjectDetail.dart` — module version constant.
-- `test/modules/BgmSubjectDetail/` — placeholder tests.
+- `test/modules/BgmSubjectDetail/` — model, client, color-analyzer, and widget tests.
 
 ## Dependencies
 
@@ -43,18 +50,20 @@ renders the subject detail screen.
 
 ## Planned public API
 
-- `SubjectDetailPage` — entry page for the subject detail screen.
+- `SubjectDetailPage` — entry page for the subject detail screen; adapts colors from the cover image (locking to dark mode for dark-dominant covers, or providing separate light/dark palettes for light-dominant covers).
+  - Renders the full-bleed cover without blur behind a multi-stop vertical gradient fade into the extracted theme background color. The centered title and metadata pills (air date, rating score with star icon, rating count) sit above capsule liquid glass action buttons: "开始观看" uses `GlassButtonStyle.prominent` with the lightened theme-colored fill and pure white text/icon, while "收藏番剧" uses `GlassButtonStyle.clear`.
   - Accepts `subjectID`, optional `preview: SubjectDetailPreview?`, `client`, `initialFavoriteState: SubjectFavoriteButtonState`, optional `favoriteStateProvider`, and action callbacks (`onFavoriteTapped`, `onWatchTapped`, `onMoreTapped`).
   - The app bar's trailing "更多" item presents a menu with "在 Bangumi 查看", which opens `https://bgm.tv/subject/{subjectID}` in the system browser and shows a message when the URL cannot be opened. `onMoreTapped` is not invoked.
-  - Exposes `controller: SubjectDetailPageController` (`updateFavoriteState(...)`) to update the favorite button appearance immediately and refreshes via `favoriteStateProvider` on load.
-  - Exposes `showSubjectEpisodeDetailSheet(context, episode: ...)` to present episode metadata and description inside a liquid glass half/large `GlassModalSheet`.
+  - Exposes `controller: SubjectDetailPageController` (`updateFavoriteState(...)` and themed `presentationContext` so modal sheets presented from the app shell inherit the page's dark-mode lock when active) and refreshes via `favoriteStateProvider` on load.
+  - Exposes `showSubjectEpisodeDetailSheet(context, episode: ...)` and `showSubjectCharacterDetailSheet(context, character: ..., imageLoader: ...)` to present metadata and descriptions inside half/large liquid glass `GlassModalSheet`s that transition to a solid `systemBackground` fill when expanded.
   - Exposes `commentsView` for injecting a 吐槽 panel from the app layer (e.g. `BgmComments.CommentsSection`). The detail module does not depend on `BgmComments`; when unset, the 吐槽 tab keeps its placeholder.
   - Exposes `onCommentsViewportChanged` after scrolling or layout while the injected comments panel is visible. The app layer forwards it to the comments panel for automatic pagination.
 - `SubjectFavoriteButtonState` / `SubjectFavoriteAccent` — decoupled display model for the favorite action button (`title`, `isFavorited`, `symbolName`, `accent`, plus `.notFavorited`).
 - `SubjectDetailPreview` — optional initial header data (`title`, `coverURL`, `airDate`, `ratingScore`, `ratingTotal`) shown while `fetchSubject(id)` loads.
 
-- `SubjectDetailClient` — fetches subject details and episode lists.
+- `SubjectDetailClient` — fetches subject details, characters, and episode lists.
   - `fetchSubject(id)` — `GET /v0/subjects/{id}`; rejects IDs below 1 locally.
+  - `fetchCharacters(subjectID)` — `GET /v0/subjects/{subject_id}/characters`; rejects IDs below 1 locally and returns the list in server order.
   - `fetchEpisodes(subjectID, type, limit = 100, offset = 0)` — `GET /v0/episodes`
     with required `subject_id` and optional `type` filter; validates `subjectID >= 1`,
     `limit` in 1...200, and `offset >= 0` locally.
@@ -111,7 +120,7 @@ renders the subject detail screen.
   list of `{v}` objects. Mixed arrays decode to `.values`, preserving each `v`.
 - `date` and `platform` are optional in the schema; they are modeled as nullable
   strings even though the schema lists them as optional properties.
-- Tabs: `概览` shows the expandable summary plus an episode grid populated from `GET /v0/episodes` (loads all types, displays chapter-type filter chips only when multiple types exist, color-codes tiles by broadcast status — blue for aired, green for airing today, gray for upcoming/unknown, supports pagination via `加载更多`, and presents a half-sheet with full Chinese/original titles, air date, duration, and description on tap); `Wiki` renders the infobox entries; `统计` shows a bar chart of per-score rating counts (scores 1–10 with count labels, total ratings and rank), site-wide collection counts (wish/collect/doing/on-hold/dropped), and tag chips.
+- Tabs: `概览` shows the horizontal `角色` carousel (populated from `GET /v0/subjects/{subject_id}/characters` with top-aligned circular avatars, name, `角色定位 · 声优名` subtitle, and a half/large detail sheet on tap), the expandable summary, plus an episode grid populated from `GET /v0/episodes` (loads all types, displays chapter-type filter chips only when multiple types exist, color-codes tiles by broadcast status — page theme accent color for aired, green for airing today, gray for upcoming/unknown, supports pagination via `加载更多`, and presents a half/large detail sheet with full Chinese/original titles, air date, duration, and description on tap). Both episode and character sheets use `GlassSurfaceStyle.glass` when collapsed and transition to solid `systemBackground` when expanded; `Wiki` renders the infobox entries; `统计` shows a bar chart of per-score rating counts (scores 1–10 with count labels, total ratings and rank), site-wide collection counts (wish/collect/doing/on-hold/dropped), and tag chips.
 - `吐槽` displays an injected comments panel when the app layer supplies `commentsView`; filtering, automatic pagination near the bottom, retry and user-profile links are handled by `BgmComments`. Without injection it keeps the placeholder.
 - The favorite button displays the current collection state via `SubjectFavoriteButtonState` / `favoriteStateProvider` and delegates taps to `onFavoriteTapped` (wired to the `BgmFavorite` editor in the app layer). The app layer presents the `BgmSourceModule` watch flow as a bottom sheet from `onWatchTapped`, using the loaded subject display title or preview title as the editable search keyword.
 - `SubjectCoverImageLoader` returns cloned `ui.Image` handles from `cachedImage` and `loadImage`; callers own each returned handle and must call `dispose()`. Its disk cache resolves lazily to `<applicationCacheDirectory>/BgmSubjectDetailCoverCache` (falling back to `Directory.systemTemp`).

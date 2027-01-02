@@ -79,6 +79,10 @@ required.
   `onCommentsViewportChanged` to `loadMoreIfNeeded`.
 - Like-emoji images are loaded from `https://bgm.tv/img/smiles/tv/{id}.gif` and
   cached in memory.
+- Filter button selection colors read the host `CupertinoTheme` accent color
+  and brightness (lightened translucent accent fill with accent label when
+  selected, `secondaryLabel` when unselected) so injected hosts such as
+  `BgmSubjectDetail` can theme the bar without a module dependency.
 
 ## Validation policy
 

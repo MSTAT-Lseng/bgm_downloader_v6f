@@ -30,17 +30,25 @@ Future<bool?> showFavoriteEditorSheet(
       GlassSheetDetent.large,
     },
     surfaceStyle: GlassSurfaceStyle.glass,
-    builder: (_) => InheritedGlassSurfaceStyle(
-      surfaceStyle: GlassSurfaceStyle.solid,
-      child: FavoriteEditorSheet(
-        subjectID: subjectID,
-        subjectTitle: subjectTitle,
-        existingEntry: existingEntry,
-        store: store,
-        onDidSave: onDidSave,
-        onDidRemove: onDidRemove,
-      ),
-    ),
+    expandedColor: CupertinoColors.systemBackground.color,
+    expandedDarkColor: CupertinoColors.systemBackground.darkColor,
+    builder: (sheetContext) {
+      final brightness = GlassTheme.brightnessOf(sheetContext);
+      return CupertinoTheme(
+        data: CupertinoTheme.of(sheetContext).copyWith(brightness: brightness),
+        child: InheritedGlassSurfaceStyle(
+          surfaceStyle: GlassSurfaceStyle.solid,
+          child: FavoriteEditorSheet(
+            subjectID: subjectID,
+            subjectTitle: subjectTitle,
+            existingEntry: existingEntry,
+            store: store,
+            onDidSave: onDidSave,
+            onDidRemove: onDidRemove,
+          ),
+        ),
+      );
+    },
   );
 }
 

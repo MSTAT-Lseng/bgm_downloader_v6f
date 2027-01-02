@@ -22,10 +22,18 @@ Future<void> showSubjectEpisodeDetailSheet(
       GlassSheetDetent.medium,
       GlassSheetDetent.large,
     },
-    builder: (_) => InheritedGlassSurfaceStyle(
-      surfaceStyle: GlassSurfaceStyle.solid,
-      child: SubjectEpisodeDetailSheet(episode: episode),
-    ),
+    expandedColor: CupertinoColors.systemBackground.color,
+    expandedDarkColor: CupertinoColors.systemBackground.darkColor,
+    builder: (sheetContext) {
+      final brightness = GlassTheme.brightnessOf(sheetContext);
+      return CupertinoTheme(
+        data: CupertinoTheme.of(sheetContext).copyWith(brightness: brightness),
+        child: InheritedGlassSurfaceStyle(
+          surfaceStyle: GlassSurfaceStyle.solid,
+          child: SubjectEpisodeDetailSheet(episode: episode),
+        ),
+      );
+    },
   );
 }
 

@@ -95,6 +95,43 @@ const String _episodesJSON = '''
 }
 ''';
 
+const String _charactersJSON = '''
+[
+  {
+    "id": 1,
+    "name": "小叽",
+    "summary": "第一行\r\n第二行",
+    "type": 1,
+    "relation": "主角",
+    "images": {
+      "large": "http://lain.bgm.tv/pic/crt/l/1.jpg",
+      "medium": "http://lain.bgm.tv/pic/crt/m/1.jpg",
+      "small": "http://lain.bgm.tv/pic/crt/s/1.jpg",
+      "grid": "http://lain.bgm.tv/pic/crt/g/1.jpg"
+    },
+    "actors": [
+      {
+        "id": 10,
+        "name": "田中理惠",
+        "type": 1,
+        "career": ["seiyu"],
+        "images": null,
+        "short_summary": "声优简介",
+        "locked": false
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "name": "组织",
+    "summary": "",
+    "type": 4,
+    "relation": "配角",
+    "images": null
+  }
+]
+''';
+
 void main() {
   test('decodes SubjectDetail, round-trips toJson, and handles infobox', () {
     final subject = SubjectDetail.fromJson(
@@ -463,6 +500,256 @@ void main() {
     );
   });
 
+  test(
+    'client fetches characters, tolerates missing actors, and checks errors',
+    () async {
+      final dio = Dio();
+      dio.httpClientAdapter = _MockHttpClientAdapter((options) {
+        expect(options.uri.path, '/v0/subjects/12/characters');
+        expect(options.method, 'GET');
+        expect(options.headers['User-Agent'], 'test-agent/1.0');
+        expect(options.headers['Accept'], 'application/json');
+        expect(options.headers['Authorization'], 'Bearer test-token');
+        return _jsonResponse(_charactersJSON, 200);
+      });
+
+      final characters = await SubjectDetailClient(
+        userAgent: 'test-agent/1.0',
+        accessToken: 'test-token',
+        dio: dio,
+      ).fetchCharacters(12);
+
+      expect(characters.map((c) => c.id), <int>[1, 2]);
+      final first = characters.first;
+      expect(first.displayName, '小叽');
+      expect(first.trimmedRelation, '主角');
+      expect(first.primaryActorName, '田中理惠');
+      expect(first.subtitleText, '主角 · 田中理惠');
+      expect(first.normalizedSummary, '第一行\n第二行');
+      expect(first.characterTypeDisplayName, '角色');
+      expect(
+        first.images?.preferredAvatarURL.toString(),
+        'https://lain.bgm.tv/pic/crt/m/1.jpg',
+      );
+      expect(
+        first.images?.preferredDetailImageURL.toString(),
+        'https://lain.bgm.tv/pic/crt/l/1.jpg',
+      );
+      expect(first.actors.first.career, <String>['seiyu']);
+      expect(first.actors.first.shortSummary, '声优简介');
+      expect(first.actors.first.images, isNull);
+
+      final second = characters.last;
+      expect(second.type, 4);
+      expect(second.characterTypeDisplayName, '组织');
+      expect(second.images, isNull);
+      expect(second.actors, isEmpty);
+
+      final roundTripped = SubjectCharacter.fromJson(first.toJson());
+      expect(roundTripped, equals(first));
+      expect(roundTripped.hashCode, equals(first.hashCode));
+
+      final emptyDio = Dio();
+      emptyDio.httpClientAdapter = _MockHttpClientAdapter((options) {
+        expect(options.headers.containsKey('Authorization'), isFalse);
+        return _jsonResponse('[]', 200);
+      });
+      expect(
+        await SubjectDetailClient(dio: emptyDio).fetchCharacters(12),
+        isEmpty,
+      );
+
+      final invalidDio = Dio();
+      invalidDio.httpClientAdapter = _MockHttpClientAdapter((_) {
+        fail('HTTP adapter should not be called');
+      });
+      await expectLater(
+        SubjectDetailClient(dio: invalidDio).fetchCharacters(0),
+        throwsA(const SubjectDetailClientError.invalidSubjectID(0)),
+      );
+
+      final error404Dio = Dio();
+      error404Dio.httpClientAdapter = _MockHttpClientAdapter(
+        (_) => _jsonResponse(
+          '{"title":"Not Found","description":"Subject not found"}',
+          404,
+        ),
+      );
+      await expectLater(
+        SubjectDetailClient(dio: error404Dio).fetchCharacters(12),
+        throwsA(
+          const SubjectDetailClientError.apiError(
+            statusCode: 404,
+            error: SubjectDetailAPIError(
+              title: 'Not Found',
+              description: 'Subject not found',
+            ),
+          ),
+        ),
+      );
+    },
+  );
+
+  test('character display helpers handle empty and partial fields', () {
+    const actor = SubjectCharacterActor(
+      id: 1,
+      name: '  花泽香菜 ',
+      type: 1,
+      career: <String>['seiyu'],
+      shortSummary: '',
+      locked: false,
+    );
+    const roleOnly = SubjectCharacter(
+      id: 11,
+      name: '',
+      summary: '',
+      type: 2,
+      relation: '配角',
+    );
+    expect(roleOnly.displayName, '未知角色');
+    expect(roleOnly.subtitleText, '配角');
+    expect(roleOnly.characterTypeDisplayName, '机体');
+
+    const actorOnly = SubjectCharacter(
+      id: 12,
+      name: 'C',
+      summary: '',
+      type: 3,
+      relation: '  ',
+      actors: <SubjectCharacterActor>[actor],
+    );
+    expect(actorOnly.subtitleText, '花泽香菜');
+    expect(actorOnly.characterTypeDisplayName, '舰船');
+
+    const emptySubtitle = SubjectCharacter(
+      id: 13,
+      name: 'D',
+      summary: '',
+      type: 4,
+      relation: '',
+    );
+    expect(emptySubtitle.subtitleText, '');
+    expect(emptySubtitle.characterTypeDisplayName, '组织');
+  });
+
+  test(
+    'color analyzer locks dark covers and builds accessible dual palettes',
+    () {
+      final white = SubjectRGBAColor(red: 1.0, green: 1.0, blue: 1.0);
+
+      final darkBytes = _makeSolidRGBA(32, 24, 56, width: 16, height: 16);
+      final darkPalette = SubjectCoverColorAnalyzer.analyze(
+        rgbaBytes: darkBytes,
+        width: 16,
+        height: 16,
+      )!;
+      expect(darkPalette.locksToDarkMode, isTrue);
+      expect(
+        SubjectCoverColorAnalyzer.relativeLuminance(darkPalette.darkBackground),
+        lessThanOrEqualTo(0.055),
+      );
+      expect(
+        SubjectCoverColorAnalyzer.contrastRatio(
+          darkPalette.darkAccent,
+          darkPalette.darkBackground,
+        ),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(darkPalette.darkButtonForeground, equals(white));
+      expect(
+        SubjectCoverColorAnalyzer.contrastRatio(
+          darkPalette.darkButtonForeground,
+          darkPalette.darkButtonBackground,
+        ),
+        greaterThanOrEqualTo(3.7),
+      );
+      expect(
+        SubjectCoverColorAnalyzer.contrastRatio(
+          darkPalette.darkButtonBackground,
+          darkPalette.darkBackground,
+        ),
+        greaterThanOrEqualTo(2.0),
+      );
+
+      for (final rgb in const <(int, int, int)>[
+        (135, 206, 250),
+        (255, 240, 120),
+      ]) {
+        final bytes = _makeSolidRGBA(
+          rgb.$1,
+          rgb.$2,
+          rgb.$3,
+          width: 16,
+          height: 16,
+        );
+        final palette = SubjectCoverColorAnalyzer.analyze(
+          rgbaBytes: bytes,
+          width: 16,
+          height: 16,
+        )!;
+        expect(palette.locksToDarkMode, isFalse);
+        expect(palette.lightBackground, isNot(equals(palette.darkBackground)));
+        expect(
+          SubjectCoverColorAnalyzer.relativeLuminance(palette.lightBackground),
+          greaterThanOrEqualTo(0.78),
+        );
+        expect(
+          SubjectCoverColorAnalyzer.relativeLuminance(palette.darkBackground),
+          lessThanOrEqualTo(0.055),
+        );
+        expect(
+          SubjectCoverColorAnalyzer.contrastRatio(
+            palette.lightAccent,
+            palette.lightBackground,
+          ),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(
+          SubjectCoverColorAnalyzer.contrastRatio(
+            palette.darkAccent,
+            palette.darkBackground,
+          ),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(palette.lightButtonForeground, equals(white));
+        expect(palette.darkButtonForeground, equals(white));
+        final lightButtonLuma = SubjectCoverColorAnalyzer.relativeLuminance(
+          palette.lightButtonBackground,
+        );
+        expect(lightButtonLuma, inInclusiveRange(0.15, 0.24));
+        expect(
+          SubjectCoverColorAnalyzer.contrastRatio(
+            palette.lightButtonForeground,
+            palette.lightButtonBackground,
+          ),
+          greaterThanOrEqualTo(3.7),
+        );
+      }
+
+      final monoLight = SubjectCoverColorAnalyzer.analyze(
+        rgbaBytes: _makeSolidRGBA(240, 240, 240, width: 12, height: 12),
+        width: 12,
+        height: 12,
+      )!;
+      expect(monoLight.locksToDarkMode, isFalse);
+      expect(monoLight.lightButtonForeground, equals(white));
+      expect(
+        SubjectCoverColorAnalyzer.relativeLuminance(
+          monoLight.lightButtonBackground,
+        ),
+        inInclusiveRange(0.15, 0.24),
+      );
+
+      final monoDark = SubjectCoverColorAnalyzer.analyze(
+        rgbaBytes: _makeSolidRGBA(20, 20, 20, width: 12, height: 12),
+        width: 12,
+        height: 12,
+      )!;
+      expect(monoDark.locksToDarkMode, isTrue);
+      expect(monoDark.darkButtonForeground, equals(white));
+    },
+  );
+
   testWidgets('renders subject detail tabs, episodes, and detail sheet', (
     tester,
   ) async {
@@ -498,8 +785,10 @@ void main() {
 
     expect(find.text('人形电脑天使心'), findsOneWidget);
     expect(find.text('2002-04-02'), findsOneWidget);
-    expect(find.text('5608 人评分:'), findsOneWidget);
+    expect(find.text('5608 人评分'), findsOneWidget);
     expect(find.text('7.5'), findsOneWidget);
+    expect(find.text('角色'), findsOneWidget);
+    expect(find.text('小叽'), findsOneWidget);
     expect(find.text('简介'), findsOneWidget);
     expect(find.text('剧集信息'), findsOneWidget);
     expect(find.text('本篇 1'), findsOneWidget);
@@ -523,6 +812,17 @@ void main() {
     await tester.pump();
     expect(find.text('在看 · 8分'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('小叽'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('小叽'));
+    await tester.pumpAndSettle();
+    expect(find.text('角色详情'), findsOneWidget);
+    expect(find.text('田中理惠'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('关闭'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('6'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('6'));
     await tester.pumpAndSettle();
     expect(find.text('第 6 话'), findsOneWidget);
@@ -583,6 +883,9 @@ void main() {
       final pendingEpisodes = Completer<ResponseBody>();
       final dio = Dio();
       dio.httpClientAdapter = _MockHttpClientAdapter((options) {
+        if (options.uri.path.endsWith('/characters')) {
+          return _jsonResponse('[]', 200);
+        }
         if (options.uri.path.endsWith('/episodes')) {
           return _jsonResponse(
             '{"total":0,"limit":200,"offset":0,"data":[]}',
@@ -599,6 +902,9 @@ void main() {
 
       final pendingDio = Dio();
       pendingDio.httpClientAdapter = _AsyncMockHttpClientAdapter((options) {
+        if (options.uri.path.endsWith('/characters')) {
+          return Future<ResponseBody>.value(_jsonResponse('[]', 200));
+        }
         if (options.uri.path.endsWith('/episodes')) {
           return pendingEpisodes.future;
         }
@@ -696,15 +1002,38 @@ Widget _wrapTestApp(Widget child) {
 Dio _makeDetailDio({
   required ResponseBody Function() subjectResponse,
   required ResponseBody Function() episodesResponse,
+  ResponseBody Function()? charactersResponse,
 }) {
   final dio = Dio();
   dio.httpClientAdapter = _MockHttpClientAdapter((options) {
+    if (options.uri.path.endsWith('/characters')) {
+      return (charactersResponse ??
+          () => _jsonResponse(_charactersJSON, 200))();
+    }
     if (options.uri.path.endsWith('/episodes')) {
       return episodesResponse();
     }
     return subjectResponse();
   });
   return dio;
+}
+
+Uint8List _makeSolidRGBA(
+  int r,
+  int g,
+  int b, {
+  required int width,
+  required int height,
+}) {
+  final bytes = Uint8List(width * height * 4);
+  for (var i = 0; i < width * height; i++) {
+    final offset = i * 4;
+    bytes[offset] = r;
+    bytes[offset + 1] = g;
+    bytes[offset + 2] = b;
+    bytes[offset + 3] = 255;
+  }
+  return bytes;
 }
 
 ResponseBody _jsonResponse(String body, int statusCode) {

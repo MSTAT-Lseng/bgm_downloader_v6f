@@ -8,6 +8,7 @@
 import 'package:flutter_localizations/flutter_localizations.dart'
     show GlobalCupertinoLocalizations, GlobalWidgetsLocalizations;
 import 'package:cupertino_ui/cupertino_ui.dart' as cupertino_ui;
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:material_ui/material_ui.dart';
 
 import '../modules/BgmSourceParser/BgmSourceParser.dart';
@@ -43,12 +44,19 @@ class BgmApp extends StatelessWidget {
       ],
       supportedLocales: const <Locale>[Locale('zh', 'CN'), Locale('en', 'US')],
       builder: (context, child) {
+        final theme = Theme.of(context);
         final baseStyle =
-            Theme.of(context).textTheme.bodyMedium ??
+            theme.textTheme.bodyMedium ??
             const TextStyle(decoration: TextDecoration.none);
-        return DefaultTextStyle(
-          style: baseStyle.copyWith(decoration: TextDecoration.none),
-          child: child ?? const SizedBox.shrink(),
+        final overlayStyle = theme.brightness == Brightness.dark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark;
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: overlayStyle,
+          child: DefaultTextStyle(
+            style: baseStyle.copyWith(decoration: TextDecoration.none),
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
       home: const MainTabShell(),

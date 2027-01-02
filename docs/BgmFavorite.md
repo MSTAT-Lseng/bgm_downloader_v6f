@@ -69,7 +69,7 @@ via an injected `FavoriteMetadataLoader` closure from the app layer.
 - `FavoriteSubjectTile` — list row accepting `entry`, optional `metadata`, `isLoadingMetadata`, `imageLoader`, `onTap`, and `showSeparator`.
 - `FavoritesPageController` — owns the favorites `ScrollController`, persistent `cachedMetadata` map across tab switches, `reloadFavorites()`, and `updateCachedMetadata(metadata, subjectID)`.
 - `FavoritesPage` — entry widget for the favorites tab; accepts optional `store`, `metadataLoader`, `imageLoader`, `onSelectFavorite`, `controller`, `topInset`, and `bottomInset`. The app shell (`MainTabShell`) places a top-right download management button in the Favorites tab app bar.
-- `showFavoriteEditorSheet(...)` — presents `FavoriteEditorSheet` inside a liquid glass half/large `GlassModalSheet`.
+- `showFavoriteEditorSheet(...)` — presents `FavoriteEditorSheet` inside a liquid glass half/large `GlassModalSheet` that transitions to solid `systemBackground` when expanded and syncs `CupertinoTheme` brightness with `GlassTheme.brightnessOf` (inheriting dark-mode locks from the detail page).
 - `FavoriteEditorSheet` — modal editor body accepting `subjectID`, optional `subjectTitle`, `existingEntry`, `store`, `onDidSave`, and `onDidRemove`.
 
 ## Persistence details

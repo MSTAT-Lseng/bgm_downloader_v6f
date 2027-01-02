@@ -441,12 +441,12 @@ class _EpisodeTileState extends State<_EpisodeTile> {
 
     switch (widget.airStatus) {
       case SubjectEpisodeAirStatus.aired:
-        final blue = CupertinoColors.systemBlue.resolveFrom(context);
-        backgroundColor = blue.withValues(
+        final accent = CupertinoTheme.of(context).primaryColor;
+        backgroundColor = accent.withValues(
           alpha: _isPressed ? pressedAlpha : normalAlpha,
         );
-        borderColor = blue.withValues(alpha: borderAlpha);
-        textColor = blue;
+        borderColor = accent.withValues(alpha: borderAlpha);
+        textColor = accent;
         statusText = '已放送';
 
       case SubjectEpisodeAirStatus.airingToday:

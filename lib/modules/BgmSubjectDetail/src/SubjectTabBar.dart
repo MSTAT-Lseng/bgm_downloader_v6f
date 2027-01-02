@@ -28,17 +28,23 @@ class SubjectTabBar extends StatelessWidget {
 
   final SubjectDetailTab selectedTab;
   final ValueChanged<SubjectDetailTab> onSelectTab;
+  final Color? activeColor;
+  final Color? inactiveColor;
 
   const SubjectTabBar({
     super.key,
     required this.selectedTab,
     required this.onSelectTab,
+    this.activeColor,
+    this.inactiveColor,
   });
 
   @override
   Widget build(BuildContext context) {
-    final activeColor = CupertinoTheme.of(context).primaryColor;
-    final inactiveColor = CupertinoColors.secondaryLabel.resolveFrom(context);
+    final resolvedActiveColor =
+        activeColor ?? CupertinoTheme.of(context).primaryColor;
+    final resolvedInactiveColor =
+        inactiveColor ?? CupertinoColors.secondaryLabel.resolveFrom(context);
     final tabs = SubjectDetailTab.values;
 
     return SizedBox(
@@ -80,8 +86,8 @@ class SubjectTabBar extends StatelessWidget {
                                         ? FontWeight.w600
                                         : FontWeight.w400,
                                     color: tab == selectedTab
-                                        ? activeColor
-                                        : inactiveColor,
+                                        ? resolvedActiveColor
+                                        : resolvedInactiveColor,
                                   ),
                                 ),
                               ),
@@ -100,7 +106,7 @@ class SubjectTabBar extends StatelessWidget {
                   height: indicatorHeight,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      color: activeColor,
+                      color: resolvedActiveColor,
                       borderRadius: BorderRadius.circular(indicatorHeight / 2),
                     ),
                   ),

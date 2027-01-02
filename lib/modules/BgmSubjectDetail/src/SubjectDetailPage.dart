@@ -1,9 +1,11 @@
 // BgmSubjectDetail
-// Detail page presenting a subject's cover, title, metadata, inline action
-// buttons, tab bar, expandable summary, episodes, wiki, statistics, and
+// Detail page presenting a full-bleed cover with dominant-color gradient
+// transition, centered title and metadata pills, liquid glass action buttons,
+// tabs, character carousel, expandable summary, episodes, wiki, statistics, and
 // comments host.
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -11,9 +13,14 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart'
     show MethodChannel, MissingPluginException, PlatformException;
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
-import 'package:material_ui/material_ui.dart' show Material, MaterialType;
+import 'package:material_ui/material_ui.dart'
+    show ColorScheme, Material, MaterialType, Theme, ThemeData;
 
 import 'BgmSubjectDetail.dart';
+import 'SubjectCharacterDetailSheet.dart';
+import 'SubjectCharacterModels.dart';
+import 'SubjectCharacterSection.dart';
+import 'SubjectColorTheme.dart';
 import 'SubjectCoverImageLoader.dart';
 import 'SubjectDetailClient.dart';
 import 'SubjectDetailInfoViews.dart';
@@ -21,7 +28,6 @@ import 'SubjectEpisodeDetailSheet.dart';
 import 'SubjectEpisodeModels.dart';
 import 'SubjectEpisodeSection.dart';
 import 'SubjectModels.dart';
-import 'SubjectRatingStars.dart';
 import 'SubjectTabBar.dart';
 import 'SubjectTagFlow.dart';
 
@@ -129,11 +135,29 @@ class SubjectFavoriteButtonState {
   int get hashCode => Object.hash(title, isFavorited, icon, symbolName, accent);
 }
 
-/// Allows a parent widget to update the favorite button state immediately.
+/// Allows a parent widget to update the favorite button state immediately and
+/// obtain the themed context for presenting modal sheets that inherit the
+/// detail page's dark-mode lock.
 class SubjectDetailPageController extends ChangeNotifier {
   SubjectFavoriteButtonState? _pendingFavoriteState;
+  BuildContext? _presentationContext;
 
   SubjectFavoriteButtonState? get favoriteState => _pendingFavoriteState;
+
+  /// Themed inner [BuildContext] mounted inside [SubjectDetailPage] so modal
+  /// sheets presented from host callbacks inherit the page's cover theme.
+  BuildContext? get presentationContext =>
+      (_presentationContext?.mounted ?? false) ? _presentationContext : null;
+
+  void _attachPresentationContext(BuildContext? context) {
+    _presentationContext = context;
+  }
+
+  void _detachPresentationContext(BuildContext? context) {
+    if (identical(_presentationContext, context)) {
+      _presentationContext = null;
+    }
+  }
 
   void updateFavoriteState(SubjectFavoriteButtonState state) {
     _pendingFavoriteState = state;
@@ -188,17 +212,14 @@ enum _DetailLoadState { idle, loading, loaded, failed }
 class _SubjectDetailPageState extends State<SubjectDetailPage>
     with SingleTickerProviderStateMixin {
   static const double _horizontalInset = 16.0;
-  static const double _coverAspectRatio = 1.4;
-  static const double _coverWidthRatio = 0.31;
-  static const double _coverMinWidth = 96.0;
-  static const double _coverMaxWidth = 160.0;
-  static const double _coverCornerRadius = 12.0;
   static const int _collapsedSummaryLineLimit = 6;
   static const double _summaryFontSize = 15.0;
   static const double _summaryLineHeight = 1.35;
-  static const double _actionButtonHeight = 44.0;
+  static const double _actionButtonHeight = 46.0;
   static const double _appBarToolbarHeight = 60.0;
   static const int _episodesPageSize = 200;
+  static const Duration _coverRevealDuration = Duration(milliseconds: 240);
+  static const Duration _themeTransitionDuration = Duration(milliseconds: 280);
   static const MethodChannel _externalUrlChannel = MethodChannel(
     SubjectDetailPage.externalUrlChannelName,
   );
@@ -209,12 +230,17 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
 
   final ScrollController _scrollController = ScrollController();
   final GlobalKey _titleKey = GlobalKey();
+  BuildContext? _themedContext;
   late final AnimationController _coverRevealController;
   late final CurvedAnimation _coverRevealAnimation;
 
   SubjectDetail? _subject;
   _DetailLoadState _loadState = _DetailLoadState.idle;
   String? _loadErrorMessage;
+
+  List<SubjectCharacter> _characters = <SubjectCharacter>[];
+  bool _isCharactersLoading = true;
+  String? _charactersErrorMessage;
 
   List<SubjectEpisode> _episodes = <SubjectEpisode>[];
   int _episodesTotal = 0;
@@ -232,11 +258,13 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
   String? _currentTitle;
   Uri? _currentCoverURL;
   ui.Image? _coverImage;
+  SubjectThemePalette? _themePalette;
   CancelToken? _loadCancelToken;
+  CancelToken? _charactersCancelToken;
   CancelToken? _episodesCancelToken;
   CancelToken? _coverCancelToken;
   double? _lastDevicePixelRatio;
-  Size _lastCoverTargetSize = const Size(120, 168);
+  Size _lastCoverTargetSize = const Size(390, 526.5);
   bool _isCommentsViewportCheckScheduled = false;
 
   @override
@@ -251,7 +279,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
 
     _coverRevealController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 220),
+      duration: _coverRevealDuration,
     );
     _coverRevealAnimation = CurvedAnimation(
       parent: _coverRevealController,
@@ -260,6 +288,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
 
     _applyInitialPreview();
     unawaited(_loadSubjectDetail());
+    unawaited(_loadCharacters());
     unawaited(_loadEpisodes(reset: true));
     unawaited(_refreshFavoriteState());
     BgmSubjectDetail.logger.v(
@@ -290,8 +319,12 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
       _imageLoader = widget.imageLoader ?? SubjectCoverImageLoader.shared;
     }
     if (!identical(widget.controller, oldWidget.controller)) {
+      oldWidget.controller?._detachPresentationContext(_themedContext);
       oldWidget.controller?.removeListener(_handleControllerChanged);
       widget.controller?.addListener(_handleControllerChanged);
+      if (_themedContext != null) {
+        widget.controller?._attachPresentationContext(_themedContext);
+      }
       final pending = widget.controller?.favoriteState;
       if (pending != null) {
         _favoriteState = pending;
@@ -299,11 +332,14 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     }
     if (widget.subjectID != oldWidget.subjectID) {
       _subject = null;
+      _characters = <SubjectCharacter>[];
       _episodes = <SubjectEpisode>[];
+      _themePalette = null;
       _selectedTab = SubjectDetailTab.overview;
       _showBarTitle = false;
       _applyInitialPreview();
       unawaited(_loadSubjectDetail());
+      unawaited(_loadCharacters());
       unawaited(_loadEpisodes(reset: true));
       unawaited(_refreshFavoriteState());
     }
@@ -311,10 +347,12 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
 
   @override
   void dispose() {
+    widget.controller?._detachPresentationContext(_themedContext);
     widget.controller?.removeListener(_handleControllerChanged);
     _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
     _cancelToken(_loadCancelToken);
+    _cancelToken(_charactersCancelToken);
     _cancelToken(_episodesCancelToken);
     _cancelToken(_coverCancelToken);
     _clearCoverImage();
@@ -341,6 +379,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     if (preview == null) {
       _currentTitle = null;
       _currentCoverURL = null;
+      _themePalette = null;
       _clearCoverImage();
       return;
     }
@@ -350,6 +389,10 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
         : null;
     if (preview.coverURL != null) {
       _loadCover(preview.coverURL!, forceReload: false);
+    } else {
+      _currentCoverURL = null;
+      _themePalette = null;
+      _clearCoverImage();
     }
   }
 
@@ -392,6 +435,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
       if (coverURL != null) {
         _loadCover(coverURL, forceReload: false);
       } else if (_currentCoverURL == null) {
+        _themePalette = null;
         _clearCoverImage();
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -417,6 +461,56 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
       setState(() {
         _loadState = _DetailLoadState.failed;
         _loadErrorMessage = rawMessage.isEmpty ? '加载失败，请稍后重试' : rawMessage;
+      });
+    }
+  }
+
+  Future<void> _loadCharacters() async {
+    _cancelToken(_charactersCancelToken);
+    final token = CancelToken();
+    _charactersCancelToken = token;
+
+    if (mounted) {
+      setState(() {
+        _isCharactersLoading = true;
+        _charactersErrorMessage = null;
+      });
+    }
+
+    try {
+      final fetched = await _client.fetchCharacters(
+        widget.subjectID,
+        cancelToken: token,
+      );
+      if (!mounted || token.isCancelled) {
+        return;
+      }
+      _charactersCancelToken = null;
+      setState(() {
+        _characters = fetched;
+        _isCharactersLoading = false;
+        _charactersErrorMessage = null;
+      });
+    } catch (error, stackTrace) {
+      if (!mounted ||
+          token.isCancelled ||
+          (error is DioException && error.type == DioExceptionType.cancel)) {
+        return;
+      }
+      _charactersCancelToken = null;
+      BgmSubjectDetail.logger.e(
+        'Failed to load characters for subject ${widget.subjectID}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      final rawMessage = error is SubjectDetailClientError
+          ? error.message
+          : error.toString().trim();
+      setState(() {
+        _isCharactersLoading = false;
+        _charactersErrorMessage = rawMessage.isEmpty
+            ? '角色信息加载失败，请稍后重试'
+            : rawMessage;
       });
     }
   }
@@ -525,6 +619,9 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     }
     _cancelToken(_coverCancelToken);
     _coverCancelToken = null;
+    if (_currentCoverURL != url) {
+      _themePalette = SubjectCoverColorAnalyzer.cachedPalette(url);
+    }
     _currentCoverURL = url;
 
     final dpr = _lastDevicePixelRatio ?? 2.0;
@@ -535,9 +632,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
       devicePixelRatio: dpr,
     );
     if (cached != null) {
-      _clearCoverImage();
-      _coverImage = cached;
-      _coverRevealController.value = 1.0;
+      _applyCoverImage(cached, url, animate: false);
       if (mounted) {
         setState(() {});
       }
@@ -579,14 +674,41 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     }
 
     setState(() {
-      _clearCoverImage();
-      _coverImage = image;
+      _applyCoverImage(image, url, animate: animate);
     });
+  }
+
+  void _applyCoverImage(
+    ui.Image image,
+    Uri sourceURL, {
+    required bool animate,
+  }) {
+    _clearCoverImage();
+    _coverImage = image;
     if (animate) {
       _coverRevealController.forward(from: 0.0);
     } else {
       _coverRevealController.value = 1.0;
     }
+
+    final cachedPalette = SubjectCoverColorAnalyzer.cachedPalette(sourceURL);
+    if (cachedPalette != null) {
+      _themePalette = cachedPalette;
+      return;
+    }
+
+    unawaited(_extractThemePalette(image, sourceURL));
+  }
+
+  Future<void> _extractThemePalette(ui.Image image, Uri sourceURL) async {
+    final palette = await SubjectCoverColorAnalyzer.analyzeImage(
+      image,
+      cacheKey: sourceURL,
+    );
+    if (!mounted || palette == null || _currentCoverURL != sourceURL) {
+      return;
+    }
+    setState(() => _themePalette = palette);
   }
 
   void _clearCoverImage() {
@@ -668,16 +790,17 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
       }
     }
 
-    if (!opened && mounted) {
+    final dialogContext = _themedContext ?? context;
+    if (!opened && dialogContext.mounted) {
       BgmSubjectDetail.logger.e('Failed to open Bangumi subject page: $url');
       await GlassDialog.show<void>(
-        context: context,
+        context: dialogContext,
         title: '无法打开链接',
         message: url.toString(),
         actions: <GlassDialogAction>[
           GlassDialogAction(
             label: '好',
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(dialogContext).pop(),
           ),
         ],
       );
@@ -686,86 +809,227 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
 
   void _handleRetry() {
     unawaited(_loadSubjectDetail());
+    if (_characters.isEmpty && _charactersCancelToken == null) {
+      unawaited(_loadCharacters());
+    }
     if (_episodes.isEmpty && _episodesCancelToken == null) {
       unawaited(_loadEpisodes(reset: true));
     }
   }
 
+  static double _heroArtworkRevealHeight(double width) {
+    return (width * 0.56).clamp(170.0, 270.0);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final backgroundColor = CupertinoColors.systemBackground.resolveFrom(
-      context,
+    final ambientBrightness = GlassTheme.brightnessOf(context);
+    final palette = _themePalette;
+    final locksToDark = palette?.locksToDarkMode ?? false;
+    final effectiveBrightness = locksToDark
+        ? Brightness.dark
+        : ambientBrightness;
+    final isDark = effectiveBrightness == Brightness.dark;
+
+    final targetBackgroundColor =
+        palette?.backgroundColor(isDark: isDark) ??
+        (isDark
+            ? CupertinoColors.systemBackground.darkColor
+            : CupertinoColors.systemBackground.color);
+    final accentColor =
+        palette?.accentColor(isDark: isDark) ??
+        (isDark
+            ? CupertinoColors.systemBlue.darkColor
+            : CupertinoColors.systemBlue.color);
+    final primaryTextColor =
+        palette?.primaryTextColor(isDark: isDark) ??
+        (isDark
+            ? CupertinoColors.label.darkColor
+            : CupertinoColors.label.color);
+    final secondaryTextColor =
+        palette?.secondaryTextColor(isDark: isDark) ??
+        (isDark
+            ? CupertinoColors.secondaryLabel.darkColor
+            : CupertinoColors.secondaryLabel.color);
+    final tertiaryTextColor =
+        palette?.tertiaryTextColor(isDark: isDark) ??
+        (isDark
+            ? CupertinoColors.tertiaryLabel.darkColor
+            : CupertinoColors.tertiaryLabel.color);
+    final watchButtonBg =
+        palette?.watchButtonBackgroundColor(isDark: isDark) ?? accentColor;
+    final pillBackgroundColor =
+        palette?.metadataPillBackgroundColor(isDark: isDark) ??
+        (isDark
+            ? CupertinoColors.secondarySystemFill.darkColor
+            : CupertinoColors.secondarySystemFill.color);
+    final pillBorderColor =
+        palette?.metadataPillBorderColor(isDark: isDark) ??
+        (isDark
+            ? CupertinoColors.separator.darkColor
+            : CupertinoColors.separator.color);
+    final ratingStarColor =
+        palette?.ratingStarColor(isDark: isDark) ??
+        (isDark
+            ? CupertinoColors.systemYellow.darkColor
+            : CupertinoColors.systemYellow.color);
+
+    final baseGlassTheme = GlassThemeData.of(context);
+    final effectiveGlassTheme = baseGlassTheme.copyWith(
+      brightness: locksToDark ? Brightness.dark : baseGlassTheme.brightness,
     );
-    final secondaryLabel = CupertinoColors.secondaryLabel.resolveFrom(context);
+    final effectiveMaterialTheme =
+        (isDark ? ThemeData.dark() : ThemeData.light()).copyWith(
+          colorScheme: isDark
+              ? ColorScheme.dark(primary: accentColor)
+              : ColorScheme.light(primary: accentColor),
+        );
+    final effectiveCupertinoTheme = CupertinoTheme.of(context)
+        .copyWith(brightness: effectiveBrightness, primaryColor: accentColor);
+
     final topInset = MediaQuery.paddingOf(context).top;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    final showsPreviewShell = widget.preview != null || _subject != null;
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final effectiveWidth = viewportWidth > 0 ? viewportWidth : 390.0;
+    _lastCoverTargetSize = Size(effectiveWidth, effectiveWidth * 1.35);
 
-    Widget body;
-    if (!showsPreviewShell && _loadState == _DetailLoadState.loading) {
-      body = const Center(child: CupertinoActivityIndicator(radius: 12));
-    } else if (!showsPreviewShell && _loadState == _DetailLoadState.failed) {
-      body = _buildErrorState(
-        message: _loadErrorMessage ?? '加载失败，请稍后重试',
-        padding: EdgeInsets.fromLTRB(
-          24,
-          topInset + _appBarToolbarHeight + 12,
-          24,
-          bottomInset + 24,
-        ),
-      );
-    } else {
-      body = _buildScrollContent(
-        backgroundColor: backgroundColor,
-        secondaryLabel: secondaryLabel,
-        topInset: topInset,
-        bottomInset: bottomInset,
-      );
-    }
+    return GlassTheme(
+      data: effectiveGlassTheme,
+      child: Theme(
+        data: effectiveMaterialTheme,
+        child: CupertinoTheme(
+          data: effectiveCupertinoTheme,
+          child: Builder(
+            builder: (themedContext) {
+              _themedContext = themedContext;
+              widget.controller?._attachPresentationContext(themedContext);
 
-    return GlassScaffold(
-      backgroundColor: backgroundColor,
-      appBar: GlassAppBar(
-        toolbarHeight: _appBarToolbarHeight,
-        scrollController: _scrollController,
-        leading: GlassIconButton(
-          icon: const Icon(CupertinoIcons.back),
-          semanticLabel: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-        ),
-        title: (_showBarTitle && _currentTitle != null)
-            ? Text(_currentTitle!, maxLines: 1, overflow: TextOverflow.ellipsis)
-            : null,
-        actions: <Widget>[
-          GlassPullDownButton(
-            icon: const Icon(CupertinoIcons.ellipsis),
-            semanticLabel: '更多',
-            menuSemanticLabel: '更多操作',
-            items: <Widget>[
-              GlassMenuItem(
-                title: '在 Bangumi 查看',
-                icon: const Icon(CupertinoIcons.compass),
-                titleStyle: TextStyle(
-                  color: CupertinoColors.label
-                      .resolveFrom(context)
-                      .withValues(alpha: 0.9),
-                  fontSize: 17,
-                  fontWeight: FontWeight.w400,
-                  decoration: TextDecoration.none,
-                ),
-                onTap: () => unawaited(_openSubjectPageInBrowser()),
-              ),
-            ],
+              return TweenAnimationBuilder<Color?>(
+                tween: ColorTween(end: targetBackgroundColor),
+                duration: _themeTransitionDuration,
+                curve: Curves.easeOut,
+                builder: (context, animatedColor, _) {
+                  final bgColor = animatedColor ?? targetBackgroundColor;
+                  final showsPreviewShell =
+                      widget.preview != null || _subject != null;
+
+                  Widget body;
+                  if (!showsPreviewShell &&
+                      _loadState == _DetailLoadState.loading) {
+                    body = Center(
+                      child: CupertinoActivityIndicator(
+                        radius: 12,
+                        color: secondaryTextColor,
+                      ),
+                    );
+                  } else if (!showsPreviewShell &&
+                      _loadState == _DetailLoadState.failed) {
+                    body = _buildErrorState(
+                      message: _loadErrorMessage ?? '加载失败，请稍后重试',
+                      secondaryTextColor: secondaryTextColor,
+                      padding: EdgeInsets.fromLTRB(
+                        24,
+                        topInset + _appBarToolbarHeight + 12,
+                        24,
+                        bottomInset + 24,
+                      ),
+                    );
+                  } else {
+                    body = _buildScrollContent(
+                      themedContext: themedContext,
+                      backgroundColor: bgColor,
+                      accentColor: accentColor,
+                      primaryTextColor: primaryTextColor,
+                      secondaryTextColor: secondaryTextColor,
+                      tertiaryTextColor: tertiaryTextColor,
+                      watchButtonBackgroundColor: watchButtonBg,
+                      pillBackgroundColor: pillBackgroundColor,
+                      pillBorderColor: pillBorderColor,
+                      ratingStarColor: ratingStarColor,
+                      isDark: isDark,
+                      topInset: topInset,
+                      bottomInset: bottomInset,
+                    );
+                  }
+
+                  return GlassScaffold(
+                    backgroundColor: bgColor,
+                    topEdgeFade: false,
+                    statusBarStyle: locksToDark
+                        ? GlassStatusBarStyle.light
+                        : GlassStatusBarStyle.auto,
+                    appBar: GlassAppBar(
+                      toolbarHeight: _appBarToolbarHeight,
+                      surfaceStyle: GlassAppBarSurfaceStyle.fullBlur,
+                      automaticSurfaceVisibility: true,
+                      scrollController: _scrollController,
+                      leading: GlassIconButton(
+                        icon: const Icon(CupertinoIcons.back),
+                        iconColor: locksToDark ? CupertinoColors.white : null,
+                        semanticLabel: '返回',
+                        onPressed: () => Navigator.of(themedContext).maybePop(),
+                      ),
+                      title: (_showBarTitle && _currentTitle != null)
+                          ? Text(
+                              _currentTitle!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: primaryTextColor),
+                            )
+                          : null,
+                      actions: <Widget>[
+                        GlassPullDownButton(
+                          icon: Icon(
+                            CupertinoIcons.ellipsis,
+                            color: locksToDark ? CupertinoColors.white : null,
+                          ),
+                          semanticLabel: '更多',
+                          menuSemanticLabel: '更多操作',
+                          items: <Widget>[
+                            GlassMenuItem(
+                              title: '在 Bangumi 查看',
+                              icon: const Icon(CupertinoIcons.compass),
+                              titleStyle: TextStyle(
+                                color: CupertinoColors.label
+                                    .resolveFrom(themedContext)
+                                    .withValues(alpha: 0.9),
+                                fontSize: 17,
+                                fontWeight: FontWeight.w400,
+                                decoration: TextDecoration.none,
+                              ),
+                              onTap: () =>
+                                  unawaited(_openSubjectPageInBrowser()),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    body: Material(
+                      type: MaterialType.transparency,
+                      child: body,
+                    ),
+                  );
+                },
+              );
+            },
           ),
-        ],
+        ),
       ),
-      body: Material(type: MaterialType.transparency, child: body),
     );
   }
 
   Widget _buildScrollContent({
+    required BuildContext themedContext,
     required Color backgroundColor,
-    required Color secondaryLabel,
+    required Color accentColor,
+    required Color primaryTextColor,
+    required Color secondaryTextColor,
+    required Color tertiaryTextColor,
+    required Color watchButtonBackgroundColor,
+    required Color pillBackgroundColor,
+    required Color pillBorderColor,
+    required Color ratingStarColor,
+    required bool isDark,
     required double topInset,
     required double bottomInset,
   }) {
@@ -778,51 +1042,75 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final contentWidth = constraints.maxWidth - _horizontalInset * 2;
-        final coverWidth = (contentWidth * _coverWidthRatio).clamp(
-          _coverMinWidth,
-          _coverMaxWidth,
-        );
-        final coverHeight = (coverWidth * _coverAspectRatio).ceilToDouble();
-        _lastCoverTargetSize = Size(coverWidth, coverHeight);
+        final width = constraints.maxWidth > 0 ? constraints.maxWidth : 390.0;
+        final artworkRevealHeight = _heroArtworkRevealHeight(width);
+        final topBarBottom = topInset + _appBarToolbarHeight;
 
         final headerStack = Stack(
+          clipBehavior: Clip.none,
           children: <Widget>[
             Positioned.fill(
-              child: _HeaderBackdrop(
-                image: _coverImage,
-                animation: _coverRevealAnimation,
-                backgroundColor: backgroundColor,
+              child: AnimatedBuilder(
+                animation: _scrollController,
+                builder: (context, child) {
+                  final offset =
+                      (_scrollController.hasClients &&
+                          _scrollController.positions.length == 1)
+                      ? _scrollController.offset
+                      : 0.0;
+                  final stretchTop = offset < 0 ? offset : 0.0;
+                  return Stack(
+                    clipBehavior: Clip.none,
+                    children: <Widget>[
+                      Positioned(
+                        top: stretchTop,
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: child!,
+                      ),
+                    ],
+                  );
+                },
+                child: _HeroBackdrop(
+                  image: _coverImage,
+                  animation: _coverRevealAnimation,
+                  backgroundColor: backgroundColor,
+                  placeholderIconColor: tertiaryTextColor,
+                  placeholderTop: topBarBottom,
+                  placeholderHeight: artworkRevealHeight,
+                ),
               ),
             ),
             Padding(
               padding: EdgeInsets.fromLTRB(
                 _horizontalInset,
-                topInset + _appBarToolbarHeight + 8,
+                topBarBottom + artworkRevealHeight,
                 _horizontalInset,
-                0,
+                16,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  _buildHeroRow(
-                    coverWidth: coverWidth,
-                    coverHeight: coverHeight,
+                  _buildHeroHeader(
                     title: _currentTitle ?? '',
                     airDate: airDate,
                     ratingScore: ratingScore,
                     ratingTotal: ratingTotal,
                     isLoadingPlaceholder: isLoadingPlaceholder,
+                    primaryTextColor: primaryTextColor,
+                    secondaryTextColor: secondaryTextColor,
+                    pillBackgroundColor: pillBackgroundColor,
+                    pillBorderColor: pillBorderColor,
+                    ratingStarColor: ratingStarColor,
+                    isDark: isDark,
                   ),
                   const SizedBox(height: 16),
-                  _buildActionRow(),
-                  const SizedBox(height: 16),
-                  SubjectTabBar(
-                    selectedTab: _selectedTab,
-                    onSelectTab: (tab) {
-                      setState(() => _selectedTab = tab);
-                      _notifyCommentsViewportChanged();
-                    },
+                  _buildActionRow(
+                    themedContext: themedContext,
+                    accentColor: accentColor,
+                    primaryTextColor: primaryTextColor,
+                    watchButtonBackgroundColor: watchButtonBackgroundColor,
                   ),
                 ],
               ),
@@ -840,7 +1128,23 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
             parent: BouncingScrollPhysics(),
           ),
           slivers: <Widget>[
-            SliverToBoxAdapter(child: headerStack),
+            SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  headerStack,
+                  SubjectTabBar(
+                    selectedTab: _selectedTab,
+                    activeColor: accentColor,
+                    inactiveColor: secondaryTextColor,
+                    onSelectTab: (tab) {
+                      setState(() => _selectedTab = tab);
+                      _notifyCommentsViewportChanged();
+                    },
+                  ),
+                ],
+              ),
+            ),
             SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
@@ -849,7 +1153,14 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
                   _horizontalInset,
                   bottomInset + 24,
                 ),
-                child: _buildActiveTabBody(secondaryLabel: secondaryLabel),
+                child: _buildActiveTabBody(
+                  themedContext: themedContext,
+                  accentColor: accentColor,
+                  primaryTextColor: primaryTextColor,
+                  secondaryTextColor: secondaryTextColor,
+                  tertiaryTextColor: tertiaryTextColor,
+                  placeholderBackgroundColor: pillBackgroundColor,
+                ),
               ),
             ),
           ],
@@ -858,195 +1169,154 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     );
   }
 
-  Widget _buildHeroRow({
-    required double coverWidth,
-    required double coverHeight,
+  Widget _buildHeroHeader({
     required String title,
     required String? airDate,
     required double? ratingScore,
     required int? ratingTotal,
     required bool isLoadingPlaceholder,
+    required Color primaryTextColor,
+    required Color secondaryTextColor,
+    required Color pillBackgroundColor,
+    required Color pillBorderColor,
+    required Color ratingStarColor,
+    required bool isDark,
   }) {
-    final labelColor = CupertinoColors.label.resolveFrom(context);
-    final secondaryLabel = CupertinoColors.secondaryLabel.resolveFrom(context);
-    final tertiaryLabel = CupertinoColors.tertiaryLabel.resolveFrom(context);
-    final primaryColor = CupertinoTheme.of(context).primaryColor;
-
     final trimmedDate = airDate?.trim() ?? '';
-    final hasDate = trimmedDate.isNotEmpty;
     final hasScore = ratingScore != null && ratingScore > 0;
-    final ratingCaption = (ratingTotal != null && ratingTotal > 0)
-        ? '$ratingTotal 人评分:'
-        : '评分:';
+    final pills = <_MetadataPillData>[
+      if (trimmedDate.isNotEmpty)
+        _MetadataPillData(text: trimmedDate, isMuted: false)
+      else
+        _MetadataPillData(
+          text: isLoadingPlaceholder ? '--' : '未知',
+          isMuted: true,
+        ),
+      if (hasScore)
+        _MetadataPillData(
+          text: ratingScore.toStringAsFixed(1),
+          icon: CupertinoIcons.star_fill,
+          isMuted: false,
+          usesStarTint: true,
+        )
+      else if (isLoadingPlaceholder)
+        const _MetadataPillData(
+          text: '--',
+          icon: CupertinoIcons.star_fill,
+          isMuted: true,
+        )
+      else
+        const _MetadataPillData(text: '暂无评分', isMuted: true),
+      if (ratingTotal != null && ratingTotal > 0)
+        _MetadataPillData(text: '$ratingTotal 人评分', isMuted: false)
+      else if (isLoadingPlaceholder)
+        const _MetadataPillData(text: '-- 人评分', isMuted: true)
+      else if (hasScore)
+        const _MetadataPillData(text: '0 人评分', isMuted: true),
+    ];
 
-    return Row(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
-        SizedBox(
-          width: coverWidth,
-          height: coverHeight,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(_coverCornerRadius),
-            child: ColoredBox(
-              color: CupertinoColors.tertiarySystemFill.resolveFrom(context),
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  AnimatedBuilder(
-                    animation: _coverRevealAnimation,
-                    builder: (context, child) {
-                      if (_coverImage != null &&
-                          _coverRevealAnimation.value >= 1.0) {
-                        return const SizedBox.shrink();
-                      }
-                      return Opacity(
-                        opacity: _coverImage == null
-                            ? 1.0
-                            : 1.0 - _coverRevealAnimation.value,
-                        child: child,
-                      );
-                    },
-                    child: Center(
-                      child: Icon(
-                        CupertinoIcons.photo,
-                        size: 32,
-                        color: tertiaryLabel,
-                      ),
+        Text(
+          title,
+          key: _titleKey,
+          textAlign: TextAlign.center,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
+            color: primaryTextColor,
+            shadows: (isDark && _coverImage != null)
+                ? const <Shadow>[
+                    Shadow(
+                      color: Color(0x59000000),
+                      offset: Offset(0, 1),
+                      blurRadius: 8,
                     ),
-                  ),
-                  if (_coverImage != null)
-                    FadeTransition(
-                      opacity: _coverRevealAnimation,
-                      child: RawImage(
-                        image: _coverImage,
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                        height: double.infinity,
-                      ),
-                    ),
-                ],
-              ),
-            ),
+                  ]
+                : null,
           ),
         ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                title,
-                key: _titleKey,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w600,
-                  color: labelColor,
-                ),
+        const SizedBox(height: 12),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            for (final pill in pills)
+              _MetadataPill(
+                data: pill,
+                primaryTextColor: primaryTextColor,
+                secondaryTextColor: secondaryTextColor,
+                backgroundColor: pillBackgroundColor,
+                borderColor: pillBorderColor,
+                starColor: ratingStarColor,
               ),
-              const SizedBox(height: 10),
-              Text(
-                '放送开始:',
-                style: TextStyle(fontSize: 13.5, color: secondaryLabel),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                hasDate ? trimmedDate : (isLoadingPlaceholder ? '--' : '未知'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w600,
-                  color: hasDate ? primaryColor : tertiaryLabel,
-                  fontFeatures: const <FontFeature>[
-                    FontFeature.tabularFigures(),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                ratingCaption,
-                style: TextStyle(fontSize: 13.5, color: secondaryLabel),
-              ),
-              const SizedBox(height: 3),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text(
-                    hasScore
-                        ? ratingScore.toStringAsFixed(1)
-                        : (isLoadingPlaceholder ? '--' : '暂无'),
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                      color: hasScore ? primaryColor : tertiaryLabel,
-                      fontFeatures: const <FontFeature>[
-                        FontFeature.tabularFigures(),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SubjectRatingStars(score: ratingScore),
-                ],
-              ),
-            ],
-          ),
+          ],
         ),
       ],
     );
   }
 
-  Widget _buildActionRow() {
-    final primaryColor = CupertinoTheme.of(context).primaryColor;
-    final favAccent = _favoriteState.accent.resolveColor(context);
+  Widget _buildActionRow({
+    required BuildContext themedContext,
+    required Color accentColor,
+    required Color primaryTextColor,
+    required Color watchButtonBackgroundColor,
+  }) {
+    final favForeground = _favoriteState.isFavorited
+        ? (_favoriteState.accent == SubjectFavoriteAccent.tint
+              ? accentColor
+              : _favoriteState.accent.resolveColor(themedContext))
+        : primaryTextColor;
     final favIcon =
         _favoriteState.icon ??
         (_favoriteState.isFavorited
             ? CupertinoIcons.heart_fill
             : CupertinoIcons.heart);
+    const capsuleShape = LiquidRoundedSuperellipse(borderRadius: 1000);
 
     return Row(
       children: <Widget>[
         Expanded(
           flex: 135,
-          child: Semantics(
-            button: true,
+          child: GlassButton.custom(
+            surfaceStyle: GlassSurfaceStyle.glass,
+            style: GlassButtonStyle.prominent,
+            tintColor: watchButtonBackgroundColor,
+            useOwnLayer: true,
+            height: _actionButtonHeight,
+            width: double.infinity,
+            shape: capsuleShape,
+            stretch: 0.22,
             label: '开始观看',
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => widget.onWatchTapped?.call(_subject),
-              child: Container(
-                height: _actionButtonHeight,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                decoration: BoxDecoration(
-                  color: primaryColor,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: <Widget>[
-                    Icon(
-                      CupertinoIcons.play_fill,
-                      size: 14,
-                      color: CupertinoColors.white,
-                    ),
-                    SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        '开始观看',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: CupertinoColors.white,
-                        ),
+            onTap: () => widget.onWatchTapped?.call(_subject),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  Icon(
+                    CupertinoIcons.play_fill,
+                    size: 13,
+                    color: CupertinoColors.white,
+                  ),
+                  SizedBox(width: 7),
+                  Flexible(
+                    child: Text(
+                      '开始观看',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: CupertinoColors.white,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1055,38 +1325,24 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
         Expanded(
           flex: 100,
           child: Semantics(
-            button: true,
-            label: _favoriteState.title,
             value: _favoriteState.isFavorited ? _favoriteState.title : '未收藏',
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
+            child: GlassButton.custom(
+              surfaceStyle: GlassSurfaceStyle.glass,
+              style: GlassButtonStyle.clear,
+              useOwnLayer: true,
+              height: _actionButtonHeight,
+              width: double.infinity,
+              shape: capsuleShape,
+              stretch: 0.22,
+              label: _favoriteState.title,
               onTap: () => widget.onFavoriteTapped?.call(_subject),
-              child: Container(
-                height: _actionButtonHeight,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: _favoriteState.isFavorited
-                      ? favAccent.withValues(alpha: 0.14)
-                      : primaryColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(12),
-                  border: _favoriteState.isFavorited
-                      ? Border.all(
-                          color: favAccent.withValues(alpha: 0.35),
-                          width: 1,
-                        )
-                      : null,
-                ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: <Widget>[
-                    Icon(
-                      favIcon,
-                      size: 15,
-                      color: _favoriteState.isFavorited
-                          ? favAccent
-                          : primaryColor,
-                    ),
-                    const SizedBox(width: 6),
+                    Icon(favIcon, size: 14, color: favForeground),
+                    const SizedBox(width: 7),
                     Flexible(
                       child: Text(
                         _favoriteState.title,
@@ -1097,9 +1353,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
                           fontWeight: _favoriteState.isFavorited
                               ? FontWeight.w600
                               : FontWeight.w500,
-                          color: _favoriteState.isFavorited
-                              ? favAccent
-                              : primaryColor,
+                          color: favForeground,
                         ),
                       ),
                     ),
@@ -1113,7 +1367,14 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     );
   }
 
-  Widget _buildActiveTabBody({required Color secondaryLabel}) {
+  Widget _buildActiveTabBody({
+    required BuildContext themedContext,
+    required Color accentColor,
+    required Color primaryTextColor,
+    required Color secondaryTextColor,
+    required Color tertiaryTextColor,
+    required Color placeholderBackgroundColor,
+  }) {
     if (_selectedTab == SubjectDetailTab.comments) {
       if (widget.commentsView != null) {
         return widget.commentsView!;
@@ -1127,13 +1388,13 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
               Icon(
                 _selectedTab.placeholderIcon,
                 size: 28,
-                color: CupertinoColors.tertiaryLabel.resolveFrom(context),
+                color: tertiaryTextColor,
               ),
               const SizedBox(height: 10),
               Text(
                 _selectedTab.placeholderMessage,
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 15, color: secondaryLabel),
+                style: TextStyle(fontSize: 15, color: secondaryTextColor),
               ),
             ],
           ),
@@ -1148,27 +1409,56 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
           height: 180,
           child: _buildErrorState(
             message: _loadErrorMessage ?? '加载失败，请稍后重试',
+            secondaryTextColor: secondaryTextColor,
             padding: const EdgeInsets.symmetric(horizontal: 16),
           ),
         );
       }
-      return const SizedBox(
+      return SizedBox(
         height: 180,
-        child: Center(child: CupertinoActivityIndicator(radius: 12)),
+        child: Center(
+          child: CupertinoActivityIndicator(
+            radius: 12,
+            color: secondaryTextColor,
+          ),
+        ),
       );
     }
 
     return switch (_selectedTab) {
-      SubjectDetailTab.overview => _buildOverviewTab(),
+      SubjectDetailTab.overview => _buildOverviewTab(
+        themedContext: themedContext,
+        accentColor: accentColor,
+        primaryTextColor: primaryTextColor,
+        secondaryTextColor: secondaryTextColor,
+        tertiaryTextColor: tertiaryTextColor,
+        placeholderBackgroundColor: placeholderBackgroundColor,
+      ),
       SubjectDetailTab.wiki => SubjectWikiInfo(
         infobox: detail.infobox ?? const <SubjectInfoboxEntry>[],
       ),
-      SubjectDetailTab.statistics => _buildStatisticsTab(detail),
+      SubjectDetailTab.statistics => _buildStatisticsTab(
+        detail,
+        secondaryTextColor: secondaryTextColor,
+      ),
       SubjectDetailTab.comments => const SizedBox.shrink(),
     };
   }
 
-  Widget _buildOverviewTab() {
+  Widget _buildOverviewTab({
+    required BuildContext themedContext,
+    required Color accentColor,
+    required Color primaryTextColor,
+    required Color secondaryTextColor,
+    required Color tertiaryTextColor,
+    required Color placeholderBackgroundColor,
+  }) {
+    final characterState = _isCharactersLoading
+        ? const SubjectCharacterSectionState.loading()
+        : (_charactersErrorMessage != null && _characters.isEmpty)
+        ? SubjectCharacterSectionState.failed(_charactersErrorMessage!)
+        : SubjectCharacterSectionState.loaded(_characters);
+
     final episodeState = _isEpisodesLoading
         ? const SubjectEpisodeSectionState.loading()
         : (_episodesErrorMessage != null && _episodes.isEmpty)
@@ -1183,13 +1473,39 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _buildSummarySection(),
+        SubjectCharacterSection(
+          state: characterState,
+          imageLoader: _imageLoader,
+          primaryTextColor: primaryTextColor,
+          secondaryTextColor: secondaryTextColor,
+          tertiaryTextColor: tertiaryTextColor,
+          placeholderBackgroundColor: placeholderBackgroundColor,
+          accentColor: accentColor,
+          onSelectCharacter: (character) {
+            unawaited(
+              showSubjectCharacterDetailSheet(
+                themedContext,
+                character: character,
+                imageLoader: _imageLoader,
+              ),
+            );
+          },
+          onRetryTapped: () => unawaited(_loadCharacters()),
+        ),
+        const SizedBox(height: 24),
+        _buildSummarySection(
+          primaryTextColor: primaryTextColor,
+          secondaryTextColor: secondaryTextColor,
+          accentColor: accentColor,
+        ),
         const SizedBox(height: 24),
         SubjectEpisodeSection(
           state: episodeState,
           dateProvider: widget.dateProvider,
           onSelectEpisode: (episode) {
-            unawaited(showSubjectEpisodeDetailSheet(context, episode: episode));
+            unawaited(
+              showSubjectEpisodeDetailSheet(themedContext, episode: episode),
+            );
           },
           onRetryTapped: () => unawaited(_loadEpisodes(reset: true)),
           onLoadMoreTapped: () => unawaited(_loadEpisodes(reset: false)),
@@ -1198,11 +1514,11 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     );
   }
 
-  Widget _buildSummarySection() {
-    final labelColor = CupertinoColors.label.resolveFrom(context);
-    final secondaryLabel = CupertinoColors.secondaryLabel.resolveFrom(context);
-    final primaryColor = CupertinoTheme.of(context).primaryColor;
-
+  Widget _buildSummarySection({
+    required Color primaryTextColor,
+    required Color secondaryTextColor,
+    required Color accentColor,
+  }) {
     if (_normalizedSummary.isEmpty) {
       return SubjectDetailSection(
         title: '简介',
@@ -1212,7 +1528,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
             style: TextStyle(
               fontSize: _summaryFontSize,
               height: _summaryLineHeight,
-              color: secondaryLabel,
+              color: secondaryTextColor,
             ),
           ),
         ],
@@ -1222,7 +1538,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     final textStyle = TextStyle(
       fontSize: _summaryFontSize,
       height: _summaryLineHeight,
-      color: labelColor,
+      color: primaryTextColor,
     );
 
     return Column(
@@ -1233,7 +1549,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
           style: TextStyle(
             fontSize: 19,
             fontWeight: FontWeight.w500,
-            color: labelColor,
+            color: primaryTextColor,
           ),
         ),
         const SizedBox(height: 10),
@@ -1285,7 +1601,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w500,
-                            color: primaryColor,
+                            color: accentColor,
                           ),
                         ),
                       ),
@@ -1299,7 +1615,10 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     );
   }
 
-  Widget _buildStatisticsTab(SubjectDetail detail) {
+  Widget _buildStatisticsTab(
+    SubjectDetail detail, {
+    required Color secondaryTextColor,
+  }) {
     final validTags = detail.tags
         .where((tag) => tag.name.trim().isNotEmpty)
         .toList(growable: false);
@@ -1319,10 +1638,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
             else
               Text(
                 '暂无标签',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  color: CupertinoColors.secondaryLabel.resolveFrom(context),
-                ),
+                style: TextStyle(fontSize: 14.5, color: secondaryTextColor),
               ),
           ],
         ),
@@ -1332,6 +1648,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
 
   Widget _buildErrorState({
     required String message,
+    required Color secondaryTextColor,
     required EdgeInsets padding,
   }) {
     return Padding(
@@ -1343,10 +1660,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
             Text(
               message,
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 15,
-                color: CupertinoColors.secondaryLabel.resolveFrom(context),
-              ),
+              style: TextStyle(fontSize: 15, color: secondaryTextColor),
             ),
             const SizedBox(height: 12),
             GlassButton.custom(
@@ -1363,15 +1677,21 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
   }
 }
 
-class _HeaderBackdrop extends StatelessWidget {
+class _HeroBackdrop extends StatelessWidget {
   final ui.Image? image;
   final Animation<double> animation;
   final Color backgroundColor;
+  final Color placeholderIconColor;
+  final double placeholderTop;
+  final double placeholderHeight;
 
-  const _HeaderBackdrop({
+  const _HeroBackdrop({
     required this.image,
     required this.animation,
     required this.backgroundColor,
+    required this.placeholderIconColor,
+    required this.placeholderTop,
+    required this.placeholderHeight,
   });
 
   @override
@@ -1380,17 +1700,40 @@ class _HeaderBackdrop extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          if (image != null)
-            FadeTransition(
-              opacity: animation,
-              child: ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                child: RawImage(
-                  image: image,
-                  fit: BoxFit.cover,
-                  width: double.infinity,
-                  height: double.infinity,
+          Positioned(
+            top: placeholderTop,
+            left: 0,
+            right: 0,
+            height: placeholderHeight,
+            child: AnimatedBuilder(
+              animation: animation,
+              builder: (context, child) {
+                if (image != null && animation.value >= 1.0) {
+                  return const SizedBox.shrink();
+                }
+                return Opacity(
+                  opacity: image == null ? 1.0 : 1.0 - animation.value,
+                  child: child,
+                );
+              },
+              child: Center(
+                child: Icon(
+                  CupertinoIcons.photo,
+                  size: 36,
+                  color: placeholderIconColor,
                 ),
+              ),
+            ),
+          ),
+          if (image != null)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 2,
+              child: FadeTransition(
+                opacity: animation,
+                child: _HeroBackdropImage(image: image!),
               ),
             ),
           DecoratedBox(
@@ -1398,17 +1741,160 @@ class _HeaderBackdrop extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                stops: const <double>[0.0, 0.52, 0.85, 1.0],
+                stops: const <double>[0.0, 0.38, 0.56, 0.72, 0.86, 0.95, 1.0],
                 colors: <Color>[
-                  backgroundColor.withValues(alpha: 0.08),
-                  backgroundColor.withValues(alpha: 0.35),
-                  backgroundColor.withValues(alpha: 0.9),
+                  backgroundColor.withValues(alpha: 0.0),
+                  backgroundColor.withValues(alpha: 0.0),
+                  backgroundColor.withValues(alpha: 0.26),
+                  backgroundColor.withValues(alpha: 0.68),
+                  backgroundColor.withValues(alpha: 0.92),
+                  backgroundColor,
                   backgroundColor,
                 ],
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Renders the unblurred hero cover with gentle top-biased aspect-fill for
+/// portrait artwork.
+class _HeroBackdropImage extends StatelessWidget {
+  final ui.Image image;
+
+  const _HeroBackdropImage({required this.image});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewWidth = constraints.maxWidth;
+        final viewHeight = constraints.maxHeight;
+        final imageWidth = image.width.toDouble();
+        final imageHeight = image.height.toDouble();
+        if (viewWidth <= 0 ||
+            viewHeight <= 0 ||
+            imageWidth <= 0 ||
+            imageHeight <= 0) {
+          return RawImage(
+            image: image,
+            fit: BoxFit.cover,
+            width: double.infinity,
+            height: double.infinity,
+          );
+        }
+
+        final imageAspect = imageWidth / imageHeight;
+        final viewAspect = viewWidth / viewHeight;
+        final double scaledWidth;
+        final double scaledHeight;
+        final double originX;
+        final double originY;
+
+        if (imageAspect > viewAspect) {
+          scaledHeight = viewHeight;
+          scaledWidth = viewHeight * imageAspect;
+          originX = -(scaledWidth - viewWidth) / 2.0;
+          originY = 0;
+        } else {
+          scaledWidth = viewWidth;
+          scaledHeight = viewWidth / imageAspect;
+          originX = 0;
+          final excessHeight = scaledHeight - viewHeight;
+          originY = -math.min(excessHeight * 0.18, excessHeight);
+        }
+
+        return ClipRect(
+          child: Stack(
+            children: <Widget>[
+              Positioned(
+                left: originX,
+                top: originY,
+                width: scaledWidth,
+                height: scaledHeight,
+                child: RawImage(image: image, fit: BoxFit.fill),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _MetadataPillData {
+  final String text;
+  final IconData? icon;
+  final bool isMuted;
+  final bool usesStarTint;
+
+  const _MetadataPillData({
+    required this.text,
+    this.icon,
+    required this.isMuted,
+    this.usesStarTint = false,
+  });
+}
+
+class _MetadataPill extends StatelessWidget {
+  final _MetadataPillData data;
+  final Color primaryTextColor;
+  final Color secondaryTextColor;
+  final Color backgroundColor;
+  final Color borderColor;
+  final Color starColor;
+
+  const _MetadataPill({
+    required this.data,
+    required this.primaryTextColor,
+    required this.secondaryTextColor,
+    required this.backgroundColor,
+    required this.borderColor,
+    required this.starColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final textColor = data.isMuted ? secondaryTextColor : primaryTextColor;
+    final iconColor = data.usesStarTint ? starColor : secondaryTextColor;
+
+    return Semantics(
+      label: data.text,
+      excludeSemantics: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: backgroundColor,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: borderColor, width: 0.5),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                data.text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: textColor,
+                  fontFeatures: const <FontFeature>[
+                    FontFeature.tabularFigures(),
+                  ],
+                ),
+              ),
+              if (data.icon != null) ...<Widget>[
+                const SizedBox(width: 4),
+                Icon(data.icon, size: 11, color: iconColor),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

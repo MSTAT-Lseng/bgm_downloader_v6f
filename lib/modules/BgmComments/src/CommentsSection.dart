@@ -123,6 +123,10 @@ class CommentsSectionState extends State<CommentsSection> {
   }
 
   Widget _buildFilters(BuildContext context) {
+    final isDark = CupertinoTheme.brightnessOf(context) == Brightness.dark;
+    final primaryColor = CupertinoTheme.of(context).primaryColor;
+    final secondaryLabel = CupertinoColors.secondaryLabel.resolveFrom(context);
+
     return Padding(
       padding: const EdgeInsets.only(top: 10, bottom: 8),
       child: Row(
@@ -134,7 +138,17 @@ class CommentsSectionState extends State<CommentsSection> {
                 value: _filter == type,
                 onChanged: (_) => _handleFilterChanged(type),
                 label: type.displayName,
-                labelStyle: const TextStyle(fontSize: 13),
+                activeColor: primaryColor.withValues(
+                  alpha: isDark ? 0.24 : 0.14,
+                ),
+                activeForegroundColor: primaryColor,
+                foregroundColor: secondaryLabel,
+                labelStyle: TextStyle(
+                  fontSize: 13,
+                  fontWeight: _filter == type
+                      ? FontWeight.w600
+                      : FontWeight.w500,
+                ),
                 padding: const EdgeInsets.all(4),
                 minHeight: 30,
                 surfaceStyle: GlassSurfaceStyle.solid,
@@ -161,7 +175,10 @@ class CommentsSectionState extends State<CommentsSection> {
               const CupertinoActivityIndicator(radius: 10),
               if (_comments.isEmpty) ...<Widget>[
                 const SizedBox(height: 8),
-                Text('加载中…', style: TextStyle(fontSize: 13)),
+                Text(
+                  '加载中…',
+                  style: TextStyle(fontSize: 13, color: secondaryLabel),
+                ),
               ],
             ],
           ),

@@ -673,9 +673,11 @@ class _MainTabShellState extends State<MainTabShell> {
             return;
           }
           isPresentingFavoriteEditor = true;
+          final presentContext =
+              detailController.presentationContext ?? routeContext;
           unawaited(
             _presentFavoriteEditor(
-              routeContext: routeContext,
+              routeContext: presentContext,
               detailController: detailController,
               subjectID: subjectID,
               detail: detail,
@@ -688,6 +690,8 @@ class _MainTabShellState extends State<MainTabShell> {
           _logger.i(
             'Opening watch sheet for subject $subjectID (keyword=$keyword)',
           );
+          final presentContext =
+              detailController.presentationContext ?? routeContext;
           final navigator = Navigator.of(routeContext);
           void dismissSheetAndPush(Widget destination) {
             navigator.pop();
@@ -704,7 +708,7 @@ class _MainTabShellState extends State<MainTabShell> {
 
           unawaited(
             showSourceWatchSheet(
-              routeContext,
+              presentContext,
               keyword: keyword,
               store: _sourceModuleStore,
               onSelectResult: (session, item) {

@@ -36,8 +36,8 @@ class SubjectCoverImageLoader {
   static final SubjectCoverImageLoader shared = SubjectCoverImageLoader();
 
   static const int defaultMaxPixelSize = 900;
-  static const int defaultMaxMemoryEntries = 40;
-  static const int defaultMaxMemoryBytes = 40 * 1024 * 1024;
+  static const int defaultMaxMemoryEntries = 120;
+  static const int defaultMaxMemoryBytes = 50 * 1024 * 1024;
   static const int defaultMaxDiskBytes = 100 * 1024 * 1024;
 
   final Dio _dio;

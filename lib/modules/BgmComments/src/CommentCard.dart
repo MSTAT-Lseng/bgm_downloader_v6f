@@ -5,7 +5,6 @@ import 'dart:typed_data';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:dio/dio.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../BgmCore/BgmCore.dart';
 import 'CommentModels.dart';
@@ -33,10 +32,8 @@ class CommentCard extends StatelessWidget {
         ? (comment.postedAt ?? '')
         : comment.postedAtRaw.trim();
 
-    return GlassContainer.card(
-      surfaceStyle: GlassSurfaceStyle.solid,
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-      margin: const EdgeInsets.only(bottom: 6),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[

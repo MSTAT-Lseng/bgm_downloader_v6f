@@ -34,15 +34,23 @@ Future<void> showSourceWatchSheet(
       GlassSheetDetent.large,
     },
     surfaceStyle: GlassSurfaceStyle.glass,
-    builder: (_) => InheritedGlassSurfaceStyle(
-      surfaceStyle: GlassSurfaceStyle.solid,
-      child: SourceWatchSheet(
-        keyword: keyword,
-        store: store,
-        onSelectResult: onSelectResult,
-        onOpenWebView: onOpenWebView,
-      ),
-    ),
+    expandedColor: CupertinoColors.systemGroupedBackground.color,
+    expandedDarkColor: CupertinoColors.systemGroupedBackground.darkColor,
+    builder: (sheetContext) {
+      final brightness = GlassTheme.brightnessOf(sheetContext);
+      return CupertinoTheme(
+        data: CupertinoTheme.of(sheetContext).copyWith(brightness: brightness),
+        child: InheritedGlassSurfaceStyle(
+          surfaceStyle: GlassSurfaceStyle.solid,
+          child: SourceWatchSheet(
+            keyword: keyword,
+            store: store,
+            onSelectResult: onSelectResult,
+            onOpenWebView: onOpenWebView,
+          ),
+        ),
+      );
+    },
   );
 }
 
