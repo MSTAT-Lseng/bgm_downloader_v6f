@@ -1253,30 +1253,31 @@ class _SourcePlayerSurfaceState extends State<_SourcePlayerSurface>
                   ),
                 ),
 
-              // 4. Edge-to-edge title bar.
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: IgnorePointer(
-                  ignoring: !showBars,
-                  child: ExcludeSemantics(
-                    excluding: !showBars,
-                    child: AnimatedOpacity(
-                      opacity: showBars ? 1.0 : 0.0,
-                      duration: _barsFadeDuration,
-                      child: _SourceTitleBar(
-                        title: controller.currentTitle,
-                        isFullScreen: widget.isFullScreen,
-                        isLandscapeLayout: isLandscapeLayout,
-                        safePadding: safePadding,
-                        onTap: _toggleControls,
-                        onExitFullScreen: controller.exitFullScreen,
+              // 4. Edge-to-edge title bar (landscape/fullscreen only).
+              if (isLandscapeLayout)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: IgnorePointer(
+                    ignoring: !showBars,
+                    child: ExcludeSemantics(
+                      excluding: !showBars,
+                      child: AnimatedOpacity(
+                        opacity: showBars ? 1.0 : 0.0,
+                        duration: _barsFadeDuration,
+                        child: _SourceTitleBar(
+                          title: controller.currentTitle,
+                          isFullScreen: widget.isFullScreen,
+                          isLandscapeLayout: isLandscapeLayout,
+                          safePadding: safePadding,
+                          onTap: _toggleControls,
+                          onExitFullScreen: controller.exitFullScreen,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
 
               // 5. Edge-to-edge playback control bar.
               Positioned(

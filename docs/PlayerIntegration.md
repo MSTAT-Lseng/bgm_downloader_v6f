@@ -12,9 +12,10 @@ panel matching `bgm_downloader_v6i`'s `BGMSourcePlayerHost`.
 
 ## Custom Player Panel
 
-- **Title bar**: edge-to-edge translucent bar (`rgba(0,0,0,0.65)`) with
-  safe-area padded text, orientation-adapted font size (`13px` portrait /
-  `15px` landscape), and a 44×44 back button in fullscreen.
+- **Title bar**: edge-to-edge translucent bar (`rgba(0,0,0,0.65)`) shown only in
+  landscape/fullscreen layout (hidden in portrait embedded layout), with
+  safe-area padded text, `15px` landscape font size, and a 44×44 back button in
+  fullscreen.
 - **Playback control bar**: edge-to-edge translucent single-row bar
   (`rgba(0,0,0,0.7)`) with play/pause (44×44), flexible custom slim scrubber
   (44px touch height, drag/tap/semantics support, RTL-aware, pending-seek guard),

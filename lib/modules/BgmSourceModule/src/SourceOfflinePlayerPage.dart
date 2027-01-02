@@ -9,6 +9,8 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 
 import 'BgmSourceModule.dart';
+import 'PlaybackAmbientProcessor.dart';
+import 'PlaybackNavigationBarView.dart';
 import 'SourceNativePlayerView.dart';
 
 class _OfflineMetadataRow {
@@ -147,11 +149,6 @@ class _SourceOfflinePlayerPageState extends State<SourceOfflinePlayerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final bgColor = CupertinoColors.systemGroupedBackground.resolveFrom(
-      context,
-    );
-    final labelColor = CupertinoColors.label.resolveFrom(context);
-    final secondaryLabel = CupertinoColors.secondaryLabel.resolveFrom(context);
     final media = MediaQuery.of(context);
     final topInset = media.padding.top + _appBarToolbarHeight;
     final availableSafeHeight =
@@ -164,91 +161,121 @@ class _SourceOfflinePlayerPageState extends State<SourceOfflinePlayerPage> {
           _playerController.stop();
         }
       },
-      child: GlassScaffold(
-        backgroundColor: bgColor,
-        topEdgeFade: false,
-        appBar: GlassAppBar(
-          toolbarHeight: _appBarToolbarHeight,
-          surfaceStyle: GlassAppBarSurfaceStyle.transparent,
-          leading: GlassIconButton(
-            icon: const Icon(CupertinoIcons.back),
-            semanticLabel: '返回',
-            onPressed: () {
-              _playerController.stop();
-              Navigator.of(context).maybePop();
-            },
-          ),
-          title: Text(
-            _displayTitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        body: Material(
-          type: MaterialType.transparency,
-          child: Padding(
-            padding: EdgeInsets.only(top: topInset),
-            child: Column(
-              children: <Widget>[
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: maxPlayerHeight),
-                  child: AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: SourceNativePlayerView(
-                      controller: _playerController,
-                    ),
-                  ),
+      child: PlaybackDarkTheme(
+        child: Builder(
+          builder: (themedContext) {
+            final labelColor = CupertinoColors.label.resolveFrom(themedContext);
+            final secondaryLabel = CupertinoColors.secondaryLabel.resolveFrom(
+              themedContext,
+            );
+            return GlassScaffold(
+              backgroundColor: PlaybackAmbientColors.bottomCanvas,
+              statusBarStyle: GlassStatusBarStyle.light,
+              topEdgeFade: false,
+              appBar: GlassAppBar(
+                toolbarHeight: _appBarToolbarHeight,
+                surfaceStyle: GlassAppBarSurfaceStyle.transparent,
+                leading: GlassIconButton(
+                  icon: const Icon(CupertinoIcons.back),
+                  semanticLabel: '返回',
+                  onPressed: () {
+                    _playerController.stop();
+                    Navigator.of(context).maybePop();
+                  },
                 ),
-                if (_metadataRows.isNotEmpty)
-                  Expanded(
-                    child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(
-                        parent: BouncingScrollPhysics(),
-                      ),
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        16,
-                        16,
-                        media.padding.bottom + 24,
-                      ),
-                      children: <Widget>[
-                        GlassGroupedSection(
-                          surfaceStyle: GlassSurfaceStyle.solid,
-                          margin: EdgeInsets.zero,
-                          header: const Text('视频信息'),
-                          children: <Widget>[
-                            for (final row in _metadataRows)
-                              GlassListTile(
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 12,
-                                ),
-                                title: Text(
-                                  row.title,
-                                  style: TextStyle(
-                                    fontSize: 13.5,
-                                    color: secondaryLabel,
-                                  ),
-                                ),
-                                subtitle: Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: Text(
-                                    row.value,
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      color: labelColor,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
+                title: Text(
+                  _displayTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              body: Material(
+                type: MaterialType.transparency,
+                child: Column(
+                  children: <Widget>[
+                    PlaybackNavigationBarBackdrop(
+                      controller: _playerController,
+                      height: topInset,
                     ),
-                  ),
-              ],
-            ),
-          ),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: maxPlayerHeight),
+                      child: AspectRatio(
+                        aspectRatio: 16 / 9,
+                        child: SourceNativePlayerView(
+                          controller: _playerController,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Stack(
+                        children: <Widget>[
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            child: PlaybackAmbientLightView(
+                              controller: _playerController,
+                            ),
+                          ),
+                          if (_metadataRows.isNotEmpty)
+                            Positioned.fill(
+                              child: ListView(
+                                physics: const AlwaysScrollableScrollPhysics(
+                                  parent: BouncingScrollPhysics(),
+                                ),
+                                padding: EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  media.padding.bottom + 24,
+                                ),
+                                children: <Widget>[
+                                  GlassGroupedSection(
+                                    surfaceStyle: GlassSurfaceStyle.solid,
+                                    color: PlaybackAmbientColors.metadataCard,
+                                    margin: EdgeInsets.zero,
+                                    header: const Text('视频信息'),
+                                    children: <Widget>[
+                                      for (final row in _metadataRows)
+                                        GlassListTile(
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                horizontal: 16,
+                                                vertical: 12,
+                                              ),
+                                          title: Text(
+                                            row.title,
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              color: secondaryLabel,
+                                            ),
+                                          ),
+                                          subtitle: Padding(
+                                            padding: const EdgeInsets.only(
+                                              top: 4,
+                                            ),
+                                            child: Text(
+                                              row.value,
+                                              style: TextStyle(
+                                                fontSize: 16,
+                                                color: labelColor,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

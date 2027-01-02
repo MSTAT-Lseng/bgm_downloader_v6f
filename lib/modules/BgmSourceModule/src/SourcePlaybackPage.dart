@@ -1,7 +1,8 @@
 // BgmSourceModule
-// Fixed native player above a scrolling line menu and episode list.
+// Fixed native player with a dark ambient layout, inline line menu, and episode list.
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -11,6 +12,8 @@ import 'package:material_ui/material_ui.dart' show Material, MaterialType;
 import '../../BgmCore/BgmCore.dart';
 import '../../BgmSourceParser/BgmSourceParser.dart';
 import 'BgmSourceModule.dart';
+import 'PlaybackAmbientProcessor.dart';
+import 'PlaybackNavigationBarView.dart';
 import 'SourceBrowserPage.dart';
 import 'SourceModuleError.dart';
 import 'SourceNativePlayerView.dart';
@@ -409,7 +412,7 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
     return 'ERROR';
   }
 
-  void _handleDownloadTapped() {
+  void _handleDownloadTapped(BuildContext themedContext) {
     final callback = widget.onRequestDownload;
     if (callback == null || _sections.isEmpty) return;
     final active = _activeEpisode.value;
@@ -432,14 +435,11 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
           ? (section: active.op.section, item: active.op.item)
           : null,
     );
-    callback(context, downloadContext, _playerController.pause);
+    callback(themedContext, downloadContext, _playerController.pause);
   }
 
   @override
   Widget build(BuildContext context) {
-    final bgColor = CupertinoColors.systemGroupedBackground.resolveFrom(
-      context,
-    );
     final media = MediaQuery.of(context);
     final topInset = media.padding.top + _appBarToolbarHeight;
     final availableSafeHeight =
@@ -454,71 +454,90 @@ class _SourcePlaybackPageState extends State<SourcePlaybackPage> {
           _playerController.stop();
         }
       },
-      child: GlassScaffold(
-        backgroundColor: bgColor,
-        // Only the list below the fixed player scrolls.
-        topEdgeFade: false,
-        appBar: GlassAppBar(
-          toolbarHeight: _appBarToolbarHeight,
-          surfaceStyle: GlassAppBarSurfaceStyle.transparent,
-          leading: GlassIconButton(
-            icon: const Icon(CupertinoIcons.back),
-            semanticLabel: '返回',
-            onPressed: () {
-              _hasLeft = true;
-              _operationID += 1;
-              _playerController.stop();
-              Navigator.of(context).maybePop();
-            },
-          ),
-          title: Text(
-            widget.item.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          actions: widget.onRequestDownload != null
-              ? <Widget>[
-                  GlassIconButton(
-                    icon: const Icon(CupertinoIcons.arrow_down_circle),
-                    semanticLabel: '缓存下载',
-                    onPressed: _sections.isNotEmpty
-                        ? _handleDownloadTapped
-                        : null,
+      child: PlaybackDarkTheme(
+        child: Builder(
+          builder: (themedContext) => GlassScaffold(
+            backgroundColor: PlaybackAmbientColors.bottomCanvas,
+            statusBarStyle: GlassStatusBarStyle.light,
+            // Only the list below the fixed player scrolls.
+            topEdgeFade: false,
+            appBar: GlassAppBar(
+              toolbarHeight: _appBarToolbarHeight,
+              surfaceStyle: GlassAppBarSurfaceStyle.transparent,
+              leading: GlassIconButton(
+                icon: const Icon(CupertinoIcons.back),
+                semanticLabel: '返回',
+                onPressed: () {
+                  _hasLeft = true;
+                  _operationID += 1;
+                  _playerController.stop();
+                  Navigator.of(context).maybePop();
+                },
+              ),
+              title: Text(
+                widget.item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              actions: widget.onRequestDownload != null
+                  ? <Widget>[
+                      GlassIconButton(
+                        icon: const Icon(CupertinoIcons.arrow_down_circle),
+                        semanticLabel: '缓存下载',
+                        onPressed: _sections.isNotEmpty
+                            ? () => _handleDownloadTapped(themedContext)
+                            : null,
+                      ),
+                    ]
+                  : null,
+            ),
+            body: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                children: <Widget>[
+                  PlaybackNavigationBarBackdrop(
+                    controller: _playerController,
+                    height: topInset,
                   ),
-                ]
-              : null,
-        ),
-        body: Material(
-          type: MaterialType.transparency,
-          child: Padding(
-            padding: EdgeInsets.only(top: topInset),
-            child: Column(
-              children: <Widget>[
-                // Fixed 16:9 player surface capped at 45% of safe area height.
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: maxPlayerHeight),
-                  child: AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: SourceNativePlayerView(
-                      controller: _playerController,
+                  // Fixed 16:9 player surface capped at 45% of safe area height.
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: maxPlayerHeight),
+                    child: AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: SourceNativePlayerView(
+                        controller: _playerController,
+                      ),
                     ),
                   ),
-                ),
-
-                if (_sections.isNotEmpty)
                   Expanded(
-                    child: _EpisodeList(
-                      key: ObjectKey(_sections),
-                      sections: _sections,
-                      displayedSection: _displayedSection,
-                      onDisplayedSectionChanged: (index) {
-                        setState(() => _displayedSection = index);
-                      },
-                      activeEpisode: _activeEpisode,
-                      onPlay: (op) => unawaited(_run(op)),
+                    child: Stack(
+                      children: <Widget>[
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: PlaybackAmbientLightView(
+                            controller: _playerController,
+                          ),
+                        ),
+                        if (_sections.isNotEmpty)
+                          Positioned.fill(
+                            child: _EpisodeList(
+                              key: ObjectKey(_sections),
+                              sections: _sections,
+                              displayedSection: _displayedSection,
+                              onDisplayedSectionChanged: (index) {
+                                setState(() => _displayedSection = index);
+                              },
+                              activeEpisode: _activeEpisode,
+                              onPlay: (op) => unawaited(_run(op)),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -575,23 +594,17 @@ class _EpisodeListState extends State<_EpisodeList> {
       ),
       slivers: [
         SliverToBoxAdapter(
-          child: GlassGroupedSection(
-            surfaceStyle: GlassSurfaceStyle.solid,
-            margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            children: [
-              _LineMenu(
-                sections: widget.sections,
-                selected: section,
-                onSelected: _displaySection,
-              ),
-            ],
+          child: _EpisodeHeader(
+            sections: widget.sections,
+            selected: section,
+            onSelected: _displaySection,
           ),
         ),
         SliverGlassGroupedSection.builder(
           key: ValueKey(section),
           surfaceStyle: GlassSurfaceStyle.solid,
-          margin: EdgeInsets.fromLTRB(16, 10, 16, padding.bottom + 20),
-          header: Semantics(header: true, child: const Text('选择集数')),
+          color: PlaybackAmbientColors.episodeCard,
+          margin: EdgeInsets.fromLTRB(16, 0, 16, padding.bottom + 20),
           itemCount: episodes.length,
           itemBuilder: (context, index) {
             final title = episodes[index].title;
@@ -617,6 +630,51 @@ class _EpisodeListState extends State<_EpisodeList> {
   }
 }
 
+class _EpisodeHeader extends StatelessWidget {
+  final List<_EpisodeSection> sections;
+  final int selected;
+  final ValueChanged<int> onSelected;
+
+  const _EpisodeHeader({
+    required this.sections,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(32, 16, 32, 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          Semantics(
+            header: true,
+            child: Text(
+              '选择集数',
+              style: TextStyle(
+                fontSize: 13,
+                color: CupertinoColors.secondaryLabel.resolveFrom(context),
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: _LineMenu(
+                sections: sections,
+                selected: selected,
+                onSelected: onSelected,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _LineMenu extends StatelessWidget {
   final List<_EpisodeSection> sections;
   final int selected;
@@ -630,115 +688,87 @@ class _LineMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final hasMultiple = sections.length > 1;
     final accent = CupertinoColors.systemBlue.resolveFrom(context);
+    final color = hasMultiple ? accent : CupertinoColors.white;
     final title = sections[selected].title;
-    return LayoutBuilder(
-      builder: (context, constraints) => GlassMenu(
-        menuSemanticLabel: '选择线路',
-        menuWidth: constraints.maxWidth,
-        autoAdjustToScreen: true,
-        menuPadding: const EdgeInsets.all(12),
-        items: [
-          for (final (index, section) in sections.indexed)
-            GlassMenuItem(
-              key: ValueKey(index),
-              title: section.title,
-              maxLines: 2,
-              semanticsSelected: index == selected,
-              trailing: index == selected
-                  ? Icon(CupertinoIcons.checkmark, size: 16, color: accent)
-                  : null,
-              onTap: () => onSelected(index),
-            ),
-        ],
-        triggerBuilder: (context, toggleMenu) => GlassListTile(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 12,
+    return GlassMenu(
+      menuSemanticLabel: '选择线路',
+      menuWidth: math.min(MediaQuery.sizeOf(context).width - 32, 320.0),
+      autoAdjustToScreen: true,
+      menuPadding: const EdgeInsets.all(12),
+      items: [
+        for (final (index, section) in sections.indexed)
+          GlassMenuItem(
+            key: ValueKey(index),
+            title: section.title,
+            maxLines: 2,
+            semanticsSelected: index == selected,
+            trailing: index == selected
+                ? Icon(CupertinoIcons.checkmark, size: 16, color: accent)
+                : null,
+            onTap: () => onSelected(index),
           ),
-          title: Semantics(
-            label: '选择线路',
-            value: title,
-            hint: '显示可选线路和分组',
-            excludeSemantics: true,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 28),
-              child: _LineLabels(title: title),
-            ),
+      ],
+      triggerBuilder: (context, toggleMenu) => Semantics(
+        button: true,
+        label: '选择线路',
+        value: title,
+        hint: hasMultiple ? '显示可选线路和分组' : '当前仅有一条可用线路',
+        excludeSemantics: true,
+        child: CupertinoButton(
+          padding: const EdgeInsets.only(left: 4),
+          minimumSize: const Size(0, 28),
+          pressedOpacity: 0.55,
+          onPressed: toggleMenu,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Flexible(
+                child: _LineTitle(title: title, color: color),
+              ),
+              const SizedBox(width: 5),
+              Icon(CupertinoIcons.chevron_down, size: 13, color: color),
+            ],
           ),
-          trailing: Icon(
-            CupertinoIcons.chevron_up_chevron_down,
-            color: accent,
-            size: 16,
-          ),
-          onTap: toggleMenu,
         ),
       ),
     );
   }
 }
 
-class _LineLabels extends StatelessWidget {
+class _LineTitle extends StatelessWidget {
   final String title;
+  final Color color;
 
-  const _LineLabels({required this.title});
+  const _LineTitle({required this.title, required this.color});
 
   @override
   Widget build(BuildContext context) {
-    final scaledSize = MediaQuery.textScalerOf(context).scale(17);
-    final prompt = Text(
-      '选择线路',
-      style: TextStyle(
-        fontSize: 17,
-        fontWeight: FontWeight.w600,
-        color: CupertinoColors.label.resolveFrom(context),
-      ),
-    );
     final style = TextStyle(
       fontSize: 17,
       fontWeight: FontWeight.w400,
-      color: CupertinoColors.systemBlue.resolveFrom(context),
+      color: color,
     );
     return LayoutBuilder(
-      builder: (context, constraints) {
-        final stacked =
-            scaledSize >= 23 || constraints.maxWidth < scaledSize * 10;
-        final value = LayoutBuilder(
-          builder: (context, bounds) => Text(
-            _abbreviate(context, style, bounds.maxWidth),
-            style: style,
-            textAlign: stacked ? TextAlign.start : TextAlign.end,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        );
-        if (stacked) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisAlignment: MainAxisAlignment.center,
-            spacing: 4,
-            children: [prompt, value],
-          );
-        }
-        return Row(
-          spacing: 12,
-          children: [
-            prompt,
-            Expanded(child: value),
-          ],
-        );
-      },
+      builder: (context, bounds) => Text(
+        _abbreviate(context, style, bounds.maxWidth),
+        style: style,
+        textAlign: TextAlign.end,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
     );
   }
 
-  // Keep both the line prefix and the group suffix when two lines are too short.
+  // Keep both the line prefix and the group suffix when a single line is too short.
   String _abbreviate(BuildContext context, TextStyle style, double width) {
     final textStyle = DefaultTextStyle.of(context).style.merge(style);
     final painter = TextPainter(
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
       locale: Localizations.maybeLocaleOf(context),
-      maxLines: 2,
+      maxLines: 1,
       ellipsis: '…',
     );
     bool fits(String text) {
