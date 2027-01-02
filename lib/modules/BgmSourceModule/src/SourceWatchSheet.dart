@@ -17,6 +17,8 @@ import 'SourceModuleModels.dart';
 import 'SourceModuleStore.dart';
 import 'SourcePlaybackPage.dart';
 
+const double _watchSheetFillThreshold = 0.60;
+
 /// Presents [SourceWatchSheet] inside a medium/large liquid glass modal sheet.
 Future<void> showSourceWatchSheet(
   BuildContext context, {
@@ -29,6 +31,7 @@ Future<void> showSourceWatchSheet(
   return GlassModalSheet.show<void>(
     context: context,
     initialState: GlassSheetState.half,
+    fillThreshold: _watchSheetFillThreshold,
     detents: const <GlassSheetDetent>{
       GlassSheetDetent.medium,
       GlassSheetDetent.large,
@@ -589,96 +592,116 @@ class _SourceWatchSheetState extends State<SourceWatchSheet> {
                         final message = _sourceMessages[pkg];
                         final iconBytes = _icons[pkg];
 
-                        return GlassGroupedSection(
-                          surfaceStyle: GlassSurfaceStyle.solid,
-                          margin: EdgeInsets.zero,
-                          children: <Widget>[
-                            GlassListTile(
-                              leading: ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: SizedBox(
-                                  width: 32,
-                                  height: 32,
-                                  child: iconBytes != null
-                                      ? Image.memory(
-                                          iconBytes,
-                                          fit: BoxFit.cover,
-                                          gaplessPlayback: true,
-                                        )
-                                      : Icon(
-                                          CupertinoIcons.globe,
-                                          size: 22,
-                                          color: systemBlue,
-                                        ),
-                                ),
-                              ),
-                              title: Text(
-                                record.name,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w500,
-                                  color: labelColor,
-                                ),
-                              ),
-                              trailing: Icon(
-                                isExpanded
-                                    ? CupertinoIcons.chevron_down
-                                    : CupertinoIcons.chevron_right,
-                                size: 16,
-                                color: tertiaryLabel,
-                              ),
-                              onTap: _isBusy
-                                  ? null
-                                  : () => _handleSourceTap(record),
-                            ),
-                            if (isExpanded) ...<Widget>[
-                              for (final item in items)
+                        return Builder(
+                          builder: (cardContext) {
+                            final sheetInfo = GlassModalSheetStateProvider.of(
+                              cardContext,
+                            );
+                            final isSheetOpaque =
+                                sheetInfo == null ||
+                                sheetInfo.isExpanded ||
+                                sheetInfo.progress >= _watchSheetFillThreshold;
+                            final isDark =
+                                GlassTheme.brightnessOf(cardContext) ==
+                                Brightness.dark;
+                            final cardColor = isSheetOpaque
+                                ? null
+                                : resolveGlassSolidSurfaceColor(cardContext)
+                                      .withValues(alpha: isDark ? 0.55 : 0.45);
+
+                            return GlassGroupedSection(
+                              surfaceStyle: GlassSurfaceStyle.solid,
+                              color: cardColor,
+                              margin: EdgeInsets.zero,
+                              children: <Widget>[
                                 GlassListTile(
-                                  contentPadding: const EdgeInsets.fromLTRB(
-                                    60,
-                                    12,
-                                    16,
-                                    12,
+                                  leading: ClipRRect(
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: SizedBox(
+                                      width: 32,
+                                      height: 32,
+                                      child: iconBytes != null
+                                          ? Image.memory(
+                                              iconBytes,
+                                              fit: BoxFit.cover,
+                                              gaplessPlayback: true,
+                                            )
+                                          : Icon(
+                                              CupertinoIcons.globe,
+                                              size: 22,
+                                              color: systemBlue,
+                                            ),
+                                    ),
                                   ),
                                   title: Text(
-                                    item.title,
+                                    record.name,
                                     style: TextStyle(
-                                      fontSize: 15.5,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w500,
                                       color: labelColor,
                                     ),
                                   ),
-                                  trailing: GlassListTile.chevron,
+                                  trailing: Icon(
+                                    isExpanded
+                                        ? CupertinoIcons.chevron_down
+                                        : CupertinoIcons.chevron_right,
+                                    size: 16,
+                                    color: tertiaryLabel,
+                                  ),
                                   onTap: _isBusy
                                       ? null
-                                      : () => _handleResultTap(pkg, item),
+                                      : () => _handleSourceTap(record),
                                 ),
-                              if (message != null)
-                                GlassListTile(
-                                  contentPadding: const EdgeInsets.fromLTRB(
-                                    60,
-                                    12,
-                                    16,
-                                    12,
-                                  ),
-                                  title: Text(
-                                    message,
-                                    style: TextStyle(
-                                      fontSize: 14.5,
-                                      color: secondaryLabel,
+                                if (isExpanded) ...<Widget>[
+                                  for (final item in items)
+                                    GlassListTile(
+                                      contentPadding: const EdgeInsets.fromLTRB(
+                                        60,
+                                        12,
+                                        16,
+                                        12,
+                                      ),
+                                      title: Text(
+                                        item.title,
+                                        style: TextStyle(
+                                          fontSize: 15.5,
+                                          color: labelColor,
+                                        ),
+                                      ),
+                                      trailing: GlassListTile.chevron,
+                                      onTap: _isBusy
+                                          ? null
+                                          : () => _handleResultTap(pkg, item),
                                     ),
-                                  ),
-                                  onTap: _isBusy
-                                      ? null
-                                      : () {
-                                          if (_updateKeyword()) {
-                                            unawaited(
-                                              _run(_WatchOp.search(pkg)),
-                                            );
-                                          }
-                                        },
-                                ),
-                            ],
-                          ],
+                                  if (message != null)
+                                    GlassListTile(
+                                      contentPadding: const EdgeInsets.fromLTRB(
+                                        60,
+                                        12,
+                                        16,
+                                        12,
+                                      ),
+                                      title: Text(
+                                        message,
+                                        style: TextStyle(
+                                          fontSize: 14.5,
+                                          color: secondaryLabel,
+                                        ),
+                                      ),
+                                      onTap: _isBusy
+                                          ? null
+                                          : () {
+                                              if (_updateKeyword()) {
+                                                unawaited(
+                                                  _run(_WatchOp.search(pkg)),
+                                                );
+                                              }
+                                            },
+                                    ),
+                                ],
+                              ],
+                            );
+                          },
                         );
                       },
                     ),

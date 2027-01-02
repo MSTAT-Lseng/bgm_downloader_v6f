@@ -36,16 +36,22 @@ Future<void> showDownloadSelectionSheet(
     surfaceStyle: GlassSurfaceStyle.solid,
     expandedColor: CupertinoColors.systemGroupedBackground.color,
     expandedDarkColor: CupertinoColors.systemGroupedBackground.darkColor,
-    builder: (sheetContext) => DownloadSelectionSheet(
-      seriesTitle: seriesTitle,
-      lines: lines,
-      initialLineIndex: initialLineIndex,
-      initialSelectedEpisode: initialSelectedEpisode,
-      manager: manager,
-      existingStatusProvider: existingStatusProvider,
-      onConfirmDownload: (line, episodes) =>
-          onConfirmDownload(sheetContext, line, episodes),
-    ),
+    builder: (sheetContext) {
+      final brightness = GlassTheme.brightnessOf(sheetContext);
+      return CupertinoTheme(
+        data: CupertinoThemeData(brightness: brightness),
+        child: DownloadSelectionSheet(
+          seriesTitle: seriesTitle,
+          lines: lines,
+          initialLineIndex: initialLineIndex,
+          initialSelectedEpisode: initialSelectedEpisode,
+          manager: manager,
+          existingStatusProvider: existingStatusProvider,
+          onConfirmDownload: (line, episodes) =>
+              onConfirmDownload(sheetContext, line, episodes),
+        ),
+      );
+    },
   );
 }
 
@@ -248,7 +254,17 @@ class _DownloadSelectionSheetState extends State<DownloadSelectionSheet> {
           _buildHeader(context, labelColor),
           Expanded(
             child: widget.lines.isEmpty
-                ? const Center(child: Text('暂无可下载的剧集'))
+                ? Center(
+                    child: Text(
+                      '暂无可下载的剧集',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        color: CupertinoColors.secondaryLabel.resolveFrom(
+                          context,
+                        ),
+                      ),
+                    ),
+                  )
                 : CustomScrollView(
                     controller: scrollProvider?.controller,
                     physics:

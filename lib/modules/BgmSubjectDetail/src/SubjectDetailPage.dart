@@ -218,6 +218,8 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
   static const double _actionButtonHeight = 46.0;
   static const double _appBarToolbarHeight = 60.0;
   static const int _episodesPageSize = 200;
+  static final LiquidGlassSettings _lightFavoriteButtonSettings =
+      LiquidGlassSettings.ios27Light.copyWith(rimShadeEnds: 0.45);
   static const Duration _coverRevealDuration = Duration(milliseconds: 240);
   static const Duration _themeTransitionDuration = Duration(milliseconds: 280);
   static const MethodChannel _externalUrlChannel = MethodChannel(
@@ -1111,6 +1113,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
                     accentColor: accentColor,
                     primaryTextColor: primaryTextColor,
                     watchButtonBackgroundColor: watchButtonBackgroundColor,
+                    isDark: isDark,
                   ),
                 ],
               ),
@@ -1265,6 +1268,7 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
     required Color accentColor,
     required Color primaryTextColor,
     required Color watchButtonBackgroundColor,
+    required bool isDark,
   }) {
     final favForeground = _favoriteState.isFavorited
         ? (_favoriteState.accent == SubjectFavoriteAccent.tint
@@ -1328,7 +1332,8 @@ class _SubjectDetailPageState extends State<SubjectDetailPage>
             value: _favoriteState.isFavorited ? _favoriteState.title : '未收藏',
             child: GlassButton.custom(
               surfaceStyle: GlassSurfaceStyle.glass,
-              style: GlassButtonStyle.clear,
+              style: isDark ? GlassButtonStyle.clear : GlassButtonStyle.filled,
+              settings: isDark ? null : _lightFavoriteButtonSettings,
               useOwnLayer: true,
               height: _actionButtonHeight,
               width: double.infinity,
