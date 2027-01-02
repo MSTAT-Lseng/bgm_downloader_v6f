@@ -20,6 +20,28 @@ class BgmApp extends StatelessWidget {
 
   const BgmApp({super.key});
 
+  static ThemeData _buildTheme(Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    final iosBlue = isDark
+        ? cupertino_ui.CupertinoColors.systemBlue.darkColor
+        : cupertino_ui.CupertinoColors.systemBlue.color;
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: iosBlue,
+      brightness: brightness,
+      primary: iosBlue,
+      onPrimary: Colors.white,
+    );
+    return ThemeData(
+      brightness: brightness,
+      colorScheme: colorScheme,
+      cupertinoOverrideTheme: cupertino_ui.CupertinoThemeData(
+        brightness: brightness,
+        primaryColor: cupertino_ui.CupertinoColors.systemBlue,
+        primaryContrastingColor: cupertino_ui.CupertinoColors.white,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     SourceHeadlessWebViewHost.navigatorKey = navigatorKey;
@@ -28,8 +50,8 @@ class BgmApp extends StatelessWidget {
     return MaterialApp(
       navigatorKey: navigatorKey,
       title: '番剧下载',
-      theme: ThemeData.light(),
-      darkTheme: ThemeData.dark(),
+      theme: _buildTheme(Brightness.light),
+      darkTheme: _buildTheme(Brightness.dark),
       // `material_ui` and `cupertino_ui` ship their own localization types,
       // while `liquid_glass_widgets` builds on the SDK ones from
       // `package:flutter/cupertino.dart`. The long-press edit menu of

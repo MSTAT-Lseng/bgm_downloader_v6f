@@ -28,6 +28,7 @@ Future<void> showSourceWatchSheet(
   onSelectResult,
   void Function(Widget webViewPage)? onOpenWebView,
 }) {
+  final inheritedPrimaryColor = CupertinoTheme.of(context).primaryColor;
   return GlassModalSheet.show<void>(
     context: context,
     initialState: GlassSheetState.half,
@@ -42,7 +43,9 @@ Future<void> showSourceWatchSheet(
     builder: (sheetContext) {
       final brightness = GlassTheme.brightnessOf(sheetContext);
       return CupertinoTheme(
-        data: CupertinoTheme.of(sheetContext).copyWith(brightness: brightness),
+        data: CupertinoTheme.of(
+          sheetContext,
+        ).copyWith(brightness: brightness, primaryColor: inheritedPrimaryColor),
         child: InheritedGlassSurfaceStyle(
           surfaceStyle: GlassSurfaceStyle.solid,
           child: SourceWatchSheet(
@@ -486,6 +489,10 @@ class _SourceWatchSheetState extends State<SourceWatchSheet> {
     final secondaryLabel = CupertinoColors.secondaryLabel.resolveFrom(context);
     final tertiaryLabel = CupertinoColors.tertiaryLabel.resolveFrom(context);
     final systemBlue = CupertinoColors.systemBlue.resolveFrom(context);
+    final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
+    final actionColor = isDark
+        ? CupertinoColors.white
+        : CupertinoTheme.of(context).primaryColor;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final safeBottom = MediaQuery.paddingOf(context).bottom;
     final scrollController = ScrollControllerProvider.of(context)?.controller;
@@ -558,6 +565,9 @@ class _SourceWatchSheetState extends State<SourceWatchSheet> {
                             if (_showRetryButton) ...<Widget>[
                               const SizedBox(height: 12),
                               CupertinoButton(
+                                foregroundColor: _retryOperation == null
+                                    ? null
+                                    : actionColor,
                                 onPressed: _retryOperation == null
                                     ? null
                                     : () => unawaited(_run(_retryOperation!)),
@@ -730,7 +740,10 @@ class _SourceWatchSheetState extends State<SourceWatchSheet> {
                   ),
                   suffixIcon: _searchController.text.isEmpty
                       ? null
-                      : const Icon(CupertinoIcons.clear_circled_solid),
+                      : Icon(
+                          CupertinoIcons.clear_circled_solid,
+                          color: actionColor,
+                        ),
                   suffixSemanticLabel: '清除搜索内容',
                   onSuffixTap: () {
                     _searchController.clear();
